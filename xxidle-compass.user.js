@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.18
+// @version      1.6.19
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.18';
+  const SCRIPT_VER = '1.6.19';
   const INSTALL_URL = 'https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js';
   const VER_URL = 'https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1424,7 +1424,7 @@
       const sv = sellValue(id);
       const unit = sv.est != null ? sv.est : (sv.best != null ? sv.best : (npcPrice(id) || 0));
       return { id, q, v: unit * q };
-    }).sort((a, b) => b.v - a.v).slice(0, 2);
+    }).sort((a, b) => b.v - a.v).slice(0, 4);
     const dmg = repOk && rep.dealt ? Object.values(rep.dealt).reduce((a, b) => a + b, 0) : null;
     const xp = cur.xp || {};
     const xpList = Object.entries(xp).filter(([, v]) => v > 0);
@@ -1478,7 +1478,11 @@
     if (x.nItems) {
       body += R('战利品', x.nItems + ' 种 · ' + nf(x.qty) + ' 件');
       if (x.top.length) {
-        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q)).join('　')}</div>`;
+        /* 按价值列前 4 种（以前只列 2 种，鱼苗/鱼这种大件一多就看不到别的）；
+           还有没列出来的就补一句「…另 N 种」，免得以为就这几样。 */
+        const more = x.nItems - x.top.length;
+        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q)).join('　')}`
+          + (more > 0 ? `<span style="color:#8b7f6a"> …另 ${more} 种</span>` : '') + '</div>';
       }
       body += R('估值', gold(x.val));
     }
