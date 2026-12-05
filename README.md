@@ -1,0 +1,23 @@
+# 修仙界 · 收益监控
+
+只读分析插件（油猴脚本）：修为圆满倒计时、坊市行情、百艺净收益、狩猎效率。
+不代替操作，只嗅探页面自己收到的数据。
+
+**当前版本：1.6.18**
+
+## 安装
+
+1. 浏览器先装 [Tampermonkey](https://www.tampermonkey.net/)。
+2. 点这里安装 / 更新：**[xxidle-compass.user.js](https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js)**
+3. 打开 <https://xxidle.com/>，右上角出现「收益监控」浮层即成功。
+
+## 更新
+
+安装地址固定，内容随版本变。油猴默认每 24 小时自检，也可以在管理面板点
+「检查用户脚本更新」；装好后脚本面板标题栏的版本号能看到当前版本。
+
+## 说明
+
+- 源码：`xxidle-compass.user.js`（由本地母本发布时自动改写地址后推送）
+- 版本信息：`version.json`，安装页：`index.html`
+- 本仓库由发布脚本自动写入，手改容易在下次发布时被覆盖。
