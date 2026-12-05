@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.25
+// @version      1.6.26
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.25';
+  const SCRIPT_VER = '1.6.26';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -3873,6 +3873,44 @@
     });
   }
 
+  /* 把作业台账折成「每小时」：修为 / 经验 / 灵石，狩猎与百艺共用一套口径。
+     灵石按用户要求的口径算：掉落物优先用坊市近期成交中位价（已扣 3% 税）；
+     没有可靠成交样本的，退回 NPC 回收价，并把这一行标 npcFallback（界面标红）——
+     那种数字只能当保底，不代表能卖出去。 */
+  function ledgerRows(game, huntOnly) {
+    const hist = (game.activityHistory || []).concat(game.activityCurrent ? [game.activityCurrent] : []);
+    const by = new Map();
+    for (const e of hist) {
+      if (!e || !e.workId) continue;
+      if (/^hunt_/.test(e.workId) !== huntOnly) continue;
+      const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
+      if (wall < 60000) continue;                 /* 太短的段不参与 */
+      let o = by.get(e.workId);
+      if (!o) { o = { workId: e.workId, wall: 0, cycles: 0, cult: 0, stones: 0, items: {}, xp: 0, segs: 0 }; by.set(e.workId, o); }
+      o.wall += wall; o.cycles += e.cycles || 0; o.segs++;
+      o.cult += e.cultivation || 0; o.stones += e.stones || 0;
+      for (const [k, v] of Object.entries(e.items || {})) o.items[k] = (o.items[k] || 0) + v;
+      for (const v of Object.values(e.xp || {})) o.xp += v || 0;
+    }
+    const rows = [];
+    for (const o of by.values()) {
+      const h = o.wall / 3600000;
+      let goods = 0, npcFallback = false;
+      for (const [id, q] of Object.entries(o.items)) {
+        const sv = sellValue(id);
+        if (sv.reliable && sv.median) goods += q * sv.median * (1 - TAX);
+        else { goods += q * (npcPrice(id) || 0); npcFallback = true; }
+      }
+      rows.push({
+        workId: o.workId, h, segs: o.segs, kills: o.cycles,
+        cultH: o.cult / h, xpH: o.xp / h, stoneH: o.stones / h,
+        goodsH: goods / h, totalH: (o.stones + goods) / h,
+        npcFallback, short: h < 0.25,
+      });
+    }
+    return rows.sort((a, b) => b.totalH - a.totalH);
+  }
+
   function renderHunt() {
     const g = S.game;
     if (!g) return `<div class="hint">等待存档…</div>`;
@@ -3954,76 +3992,57 @@
     })() : ''}
 
     <div class="card">
-      <h4>战利品产出 · 实测</h4>
+      <h4>狩猎区域排名 · 每小时</h4>
       ${(() => {
-        const rows2 = led.filter(s => (s.workedMs || 0) > 120000);
-        if (!rows2.length) return `<div class="hint">还没有足够长的狩猎记录，打一会儿再回来看。</div>`;
-        const hrs = rows2.reduce((a, s) => a + (s.workedMs || 0) / 3600000, 0);
-        if (!(hrs > 0)) return `<div class="hint">观测中…</div>`;
-        const agg = {};
-        let stones = 0;
-        for (const s of rows2) {
-          stones += s.stones || 0;
-          for (const [id, q] of Object.entries(s.items || {})) agg[id] = (agg[id] || 0) + q;
-        }
-        const rows = Object.entries(agg).map(([id, q]) => {
-          const sv = sellValue(id);
-          const unit = sv.est != null ? sv.est : (npcPrice(id) || 0);
-          return { id, perH: q / hrs, val: (unit * q) / hrs };
-        }).sort((a, b) => b.val - a.val);
-        const total = rows.reduce((a, b) => a + b.val, 0);
-        return `<div class="row"><span class="k">统计窗口</span><span class="v mono mini">${rows2.length} 段 · ${dur(hrs * 3600000)}</span></div>
-        <table><thead><tr><th>战利品</th><th>件/时</th><th>灵石/时</th></tr></thead><tbody>
-        ${rows.slice(0, 10).map(r => `<tr><td>${esc(zhName(r.id))}</td>
-          <td class="mono">${nf(r.perH, 2)}</td><td class="mono">${gold(r.val)}</td></tr>`).join('')}
-        <tr><td style="color:#f0d999">战利品合计（${rows.length} 种）</td><td></td><td class="mono" style="color:#f0d999">${gold(total)}</td></tr>
-        <tr><td style="color:#f0d999">怪物掉灵石</td><td></td><td class="mono" style="color:#f0d999">${gold(stones / hrs)}</td></tr>
-        <tr><td style="color:#7fd6a5;font-weight:600">总收益</td><td></td><td class="mono" style="color:#7fd6a5;font-weight:600">${gold(total + stones / hrs)}</td></tr>
+        const rows = ledgerRows(g, true);
+        if (!rows.length) return `<div class="hint">还没有狩猎台账。进一次猎场打上几分钟，这里会自动按区域排名。</div>`;
+        const totalH = rows.reduce((a, r) => a + r.h, 0);
+        const bad = rows.some(r => r.npcFallback);
+        return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>灵石/时</th></tr></thead><tbody>
+        ${rows.slice(0, 10).map(r => `<tr>
+          <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)}">${esc(workName(r.workId))}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
+          <td class="mono">${nf(r.cultH, 1)}</td>
+          <td class="mono mini">${nf(r.xpH)}</td>
+          <td class="mono up" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.totalH)}</td>
+        </tr>`).join('')}
         </tbody></table>
-        ${rows.length > 10 ? `<div class="hint" style="margin-top:3px">表里只列前 10 种，其余 ${rows.length - 10} 种已并入合计。</div>` : ''}
-        <div class="hint" style="margin-top:5px">全部来自服务器台账，已含跑图与存仓的时间成本，不含丹药等一次性收益。
-        稀有掉落（如尘封器、寒魄珠）单件价值高、出现又不稳定，会把某一段的「灵石/时」顶得很高，看长期窗口更准。</div>`;
+        <div class="hint" style="margin-top:5px">按服务器台账折算（含跑图、等刷、存仓），累计 ${nf(totalH, 1)} 小时。
+        ${bad ? '<b style="color:#e0687a">红字</b> = 该区域的掉落没有可靠坊市成交价，只能按 NPC 回收价折算。' : '掉落都有可靠坊市价，按成交中位价扣 3% 税。'}
+        只排打过的区域；没打过的这里不做预测（见下方对比卡的口径说明）。</div>`;
       })()}
     </div>
 
     <div class="card">
-      <h4>狩猎 vs 采集 · 实测对比</h4>
+      <h4>狩猎 VS 百艺 · 每小时</h4>
       ${(() => {
-        const logs = workLogs(g);
-        if (!logs.length) return `<div class="hint">还没有足够长的作业记录。</div>`;
-        const nm = (id) => workName(id);
-        /* 首领场（hunt_b_*）只打几分钟就结算，样本短、收益又靠一次性掉落，混进来会把对比拉歪，这里排除 */
-        const hunts = logs.filter(l => /^hunt_t_/.test(l.workId));
-        const oth = logs.filter(l => !/^hunt_/.test(l.workId)).slice(0, 4);
-        const rows = [...hunts, ...oth];
-        const avg = (arr, k) => {
-          const w = arr.reduce((a, b) => a + b.hours, 0);
-          return w > 0 ? arr.reduce((a, b) => a + b[k] * b.hours, 0) / w : null;
-        };
-        const hS = avg(hunts, 'valuePerH'), gS = avg(oth, 'valuePerH');
-        const hC = avg(hunts, 'cultPerH'), gC = avg(oth, 'cultPerH');
-        return `<table><thead><tr><th>工作</th><th>时长</th><th>修为/时</th><th>灵石/时</th></tr></thead><tbody>
-        ${rows.map(l => `<tr><td>${esc(nm(l.workId))}</td>
-          <td class="mono mini">${dur(l.hours * 3600000)}</td>
-          <td class="mono">${nf(l.cultPerH, 1)}</td>
-          <td class="mono up">${gold(l.valuePerH)}</td></tr>`).join('')}
+        const hs = ledgerRows(g, true).slice(0, 3);
+        const bs = ledgerRows(g, false).slice(0, 3);
+        if (!hs.length && !bs.length) return `<div class="hint">还没有台账，先挂一段活再回来看。</div>`;
+        const row = (r, tag) => `<tr>
+          <td><span class="tag ${tag === '狩猎' ? 't-warn' : 't-mute'}">${tag}</span> ${esc(workName(r.workId))}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
+          <td class="mono">${nf(r.cultH, 1)}</td>
+          <td class="mono up" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.totalH)}</td></tr>`;
+        const bestH = hs[0], bestB = bs[0];
+        return `<table><thead><tr><th>项目</th><th>修为/时</th><th>灵石/时</th></tr></thead><tbody>
+        ${hs.map(r => row(r, '狩猎')).join('')}
+        ${bs.map(r => row(r, '百艺')).join('')}
         </tbody></table>
         <div class="hint" style="margin-top:5px">
-        ${hC && gC ? `<b>修为：狩猎是采集的 ${(hC / gC).toFixed(1)} 倍</b>——因为打怪同时算「行中修」，量级完全不同。<br>` : ''}
-        灵石这块要分开看：狩猎是怪物直接掉灵石＋战利品；采集制造是全靠卖货，
-        而单件价格高的东西往往卡在坊市「承接量」上，挂出去未必卖得掉。<br><br>
-        所以真正的答案是：<b>想推进修为就打狩猎，想攒灵石看坊市承接</b>。
-        同区域多人抢怪时单位时间击杀数被拉高，这是狩猎优于单人蹲点的原因。</div>`;
+        ${bestH && bestB ? `当前最好：狩猎 <b>${nf(bestH.cultH, 1)}</b> 修为/时、<b>${gold(bestH.totalH)}</b> 灵石/时；
+        百艺 <b>${nf(bestB.cultH, 1)}</b> 修为/时、<b>${gold(bestB.totalH)}</b> 灵石/时。` : ''}
+        全部是<b>服务器台账实算</b>（含跑图、存仓、等刷），不是公式外推；修为含「行中修」，所以狩猎那列通常高一截。<br>
+        灵石：掉落物优先按坊市近期成交中位价（扣 3% 税），没有可靠成交样本才用 NPC 回收价，那种行标红、只当保底。<br>
+        百艺只列真正干过的活；没干过的没有台账，不做预测。</div>`;
       })()}
     </div>
 
     <div class="card">
-      <h4>结论</h4>
+      <h4>怎么读</h4>
       <div class="hint">
-        狩猎的收益 = 击杀速率 × 单杀掉落。同区域多人共享怪物时，怪物刷新被你抢走的速度取决于在场人数，
-        所以「人多的区域」单位时间击杀数更高，但单人贡献被摊薄。<br><br>
-        想最大化：优先看上面的 <b>击杀速率</b> 与 <b>战利品灵石/时</b>，换区域后对比这两个数——高的是好场子。
-        另外注意承伤：吃药成本会吃掉一部分收益。
+        v0.2.0 起普通领地是<b>每人一份妖兽</b>，别人看不到也抢不走，所以区域之间的差别来自
+        <b>妖兽档次、密度和你自己的击杀速度</b>，不再是「人多抢得快」。<br>
+        挑场子看两列：<b>修为/时</b> 推进境界、<b>灵石/时</b> 攒钱；两边都高的优先。
+        灵石列如果是红字，说明它靠 NPC 价撑着，实际挂坊市通常更高。
       </div>
     </div>`;
   }
