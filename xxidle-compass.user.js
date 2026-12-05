@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.23
+// @version      1.6.24
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.23';
+  const SCRIPT_VER = '1.6.24';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1633,7 +1633,19 @@
         body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q) + rate(r.q)).join('　')}`
           + (more > 0 ? `<span style="color:#8b7f6a"> …另 ${more} 种</span>` : '') + '</div>';
       }
-      body += R('估值', gold(x.val));
+      /* 单价：卖商人还是挂坊市，看这两个数就够了。只给价值最高的那一种，
+         免得 4 种产物 × 2 行把卡片撑成两屏；其余的口径在坊市页按物品查。 */
+      if (!x.hunt && x.top[0]) {
+        const sv = sellValue(x.top[0].id);
+        const npcTxt = sv.npc != null ? nf(sv.npc) : '—';
+        const mktTxt = (sv.reliable && sv.median)
+          ? nf(Math.round(sv.median * (1 - TAX)))
+          : (sv.median ? '样本少' : '无成交');
+        body += `<div class="m" title="NPC 回收价 / 坊市近期成交中位价（已扣 3% 税）；成交样本不足时按 NPC 价估算">`
+          + `单价 ${esc(zhName(x.top[0].id))}：NPC ${npcTxt} · 坊市 ${mktTxt}</div>`;
+      }
+      body += R('估值', gold(x.val)
+        + (x.hrs > 0.005 ? `<small> ${gold(x.val / x.hrs)}/时</small>` : ''));
     }
     if (!x.stones && !x.cult && !x.xpSum && !x.nItems) {
       body += '<div class="m">刚起步，转完一圈这里才有数</div>';
