@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.21
+// @version      1.6.22
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.21';
+  const SCRIPT_VER = '1.6.22';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -3487,17 +3487,41 @@
       + (nextRipe ? `<span>最近成熟 <b data-eta="${nextRipe}">剩 ${dur(nextRipe - now)}</b></span>` : '')
       + (ripe ? '<span class="done">已有可收，回洞府收取</span>' : '') + '</div>';
     const stalls = a.stalls || {};
+    /* 栏舍按客户端 Dy() 的口径算，不能只看「入栏超过产出间隔」：
+         产出个数 = min(上限, floor((现在 − 入栏 − 成长) / 间隔)) + 额外喂养次数(fed)
+         待收     = 产出个数 − 已收(taken)
+       禽舍：成长 4 时 / 每 2 时一个 / 每只上限 4；畜栏：8 时 / 每 4 时 / 上限 4。
+       以前漏了成长、上限和 taken，收完之后面板还在喊「可收」，属于误报。 */
+    const BARN_RULE = {
+      coop: { grow: 4 * 3600000, every: 2 * 3600000, cap: 4 },
+      byre: { grow: 8 * 3600000, every: 4 * 3600000, cap: 4 },
+    };
     for (const k of Object.keys(BARN_CN)) {
       const arr = stalls[k] || [];
+      const rule = BARN_RULE[k];
       const cnt = {};
-      for (const x of arr) { const n = zhName(x.beast); cnt[n] = (cnt[n] || 0) + 1; }
-      const last = arr.map(x => x.at || 0).sort((x, y) => x - y)[0];
-      const everyMs = (k === 'coop' ? 2 : 4) * 3600000;
-      const due = arr.filter(x => x.at && now - x.at >= everyMs).length;
-      s += `<div class="sec"><b>${BARN_CN[k]} ${arr.length} 位</b><span class="now">${due ? due + ' 位可收' : '生长中'}</span></div>`;
-      s += `<div class="mat"><span>${Object.keys(cnt).map(n => esc(n) + ' ×' + cnt[n]).join('　') || '空栏'}</span>`
-        + (last ? `<span>最近入栏 <b>${nf((now - last) / 3600000, 1)} 时前</b></span>` : '')
-        + (due ? '<span class="done">可收产出</span>' : '') + '</div>';
+      let wait = 0, readyN = 0, firstIn = null, firstDone = null, raw = [];
+      for (const x of arr) {
+        const n = zhName(x.beast); cnt[n] = (cnt[n] || 0) + 1;
+        if (x.at == null) continue;
+        const fedN = Array.isArray(x.fed) ? x.fed.length : 0;
+        const laid = Math.min(rule.cap, Math.max(0, Math.floor((now - x.at - rule.grow) / rule.every))) + fedN;
+        const w = Math.max(0, laid - (x.taken || 0));
+        wait += w; if (w > 0) readyN++;
+        if (firstIn == null || x.at < firstIn) firstIn = x.at;
+        const done = x.at + rule.grow + rule.cap * rule.every;   /* 出栏/满产时刻 */
+        if (firstDone == null || done < firstDone) firstDone = done;
+        raw.push(`${x.beast} at=${new Date(x.at).toLocaleString('zh-CN')} taken=${x.taken || 0} fed=${fedN} 待收=${w}`);
+      }
+      const tip = raw.length ? esc(raw.join('\n')) : '';
+      s += `<div class="sec" title="${tip}"><b>${BARN_CN[k]} ${arr.length} 位</b>`
+        + `<span class="now">${wait > 0 ? '待收 ' + wait + ' 个' : (arr.length ? '暂无' : '空栏')}</span></div>`;
+      s += `<div class="mat">`
+        + `<span>${Object.keys(cnt).map(n => esc(n) + ' ×' + cnt[n]).join('　') || '空栏'}</span>`
+        + (firstIn != null ? `<span>最早入栏 <b>${nf((now - firstIn) / 3600000, 1)} 时前</b></span>` : '')
+        + (firstDone != null && wait === 0
+          ? `<span>下一只 <b data-eta="${firstDone}">${firstDone <= now ? '已满产' : '剩 ' + dur(firstDone - now)}</b></span>` : '')
+        + (wait > 0 ? `<span class="done">${readyN} 位可收</span>` : '') + '</div>';
     }
     const cages = a.cages || [];
     const fishCnt = {};
@@ -4206,6 +4230,9 @@
       pinned: ACT.pinned, pos: [ACT.l, ACT.t], scale: ACT.s,
       why: (actEl && actEl.dataset.why) || null,
     });
+    /* 洞府栏舍排障：控制台敲 __xlAbode() 直接看原始 stalls / cages，
+       对不上就照着 at / taken / fed 三个字段核对面板算出来的「待收」。 */
+    window.__xlAbode = () => (S.game && S.game.abode) || null;
     /* 遮罩层是点出来/点掉/按 Esc 掉的，单靠 1 秒轮询会滞后一眼看出是外挂层，
        所以单独高频盯它 + 点击/按键立刻再看一次 */
     setInterval(syncHudDim, 120);
