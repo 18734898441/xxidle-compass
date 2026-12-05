@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.19
+// @version      1.6.20
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.19';
+  const SCRIPT_VER = '1.6.20';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -142,6 +142,7 @@
       case 'stats': S.online = m.online; break;
       case 'limits': S.limits = m.limits; break;
       case 'boss_grounds': S.bossGrounds = { grounds: m.grounds || [], last: m.last || [] }; break;
+      case 'notice': handleNotice(m); break;
       case 'town': S.town = m.view; break;
     }
   }
@@ -168,6 +169,141 @@
   }
   function requestMarket() {
     return sendRaw({ t: 'market', req: ++reqSeed, cmd: { c: 'view', watch: 'open' } });
+  }
+
+  /* ============================================================
+   * 1b. 桌面提醒：道友渡劫 / 灵玉阁喜帖
+   *
+   * 这两件事都「必须在线上才赶得上」，而游戏自己的横幅只在画面里闪一下，
+   * 人不在电脑前就错过了。这里借浏览器 Notification，把它们变成 Windows
+   * 右下角的系统通知（Win10/11 走通知中心），标签页在后台也照弹。
+   *
+   * 数据来源：游戏把全服通报统一走 WS 的 notice 帧 ——
+   *   道友渡劫 → kind === 'tribulation'（客户端据此画「渡劫横幅」）
+   *   灵玉阁喜帖 → 帧里带 celebration 对象（客户端据此亮「查看喜帖 / 去沾喜气」）
+   * 仍然是只读嗅探，不发任何包。
+   * ============================================================ */
+  const NKEY = 'xl_notify';
+  const NOTI = {
+    on: (() => { try { return localStorage.getItem(NKEY) !== '0'; } catch { return true; } })(),
+    ctx: null,          /* 复用一个 AudioContext，别每次响都新建 */
+    seen: new Map(),    /* 同一个 key 一分钟内只弹一次 */
+    titleTimer: 0,
+    baseTitle: '',
+  };
+  const notifySupported = () => typeof Notification !== 'undefined';
+  const notifyPerm = () => (notifySupported() ? Notification.permission : 'unsupported');
+
+  /* 两声短促的「叮—咚」：系统通知可能被专注助手/勿扰静音，声音是第二道保险。
+     AudioContext 必须在用户手势里创建/恢复，所以只在点 🔔 时取一次。 */
+  function beep() {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      NOTI.ctx = NOTI.ctx || new AC();
+      if (NOTI.ctx.state === 'suspended') NOTI.ctx.resume();
+      const t0 = NOTI.ctx.currentTime;
+      [[880, 0], [1320, 0.2]].forEach(([hz, off]) => {
+        const o = NOTI.ctx.createOscillator(), g = NOTI.ctx.createGain();
+        o.type = 'sine'; o.frequency.value = hz;
+        g.gain.setValueAtTime(0.0001, t0 + off);
+        g.gain.exponentialRampToValueAtTime(0.2, t0 + off + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + 0.18);
+        o.connect(g); g.connect(NOTI.ctx.destination);
+        o.start(t0 + off); o.stop(t0 + off + 0.2);
+      });
+    } catch { }
+  }
+
+  /* 标题栏也闪一下：通知被系统挡掉时，切回浏览器还能一眼看见 */
+  function flashTitle(tagText) {
+    try {
+      if (!NOTI.baseTitle) NOTI.baseTitle = document.title;
+      document.title = '【' + tagText + '】' + NOTI.baseTitle;
+      clearTimeout(NOTI.titleTimer);
+      NOTI.titleTimer = setTimeout(() => {
+        document.title = NOTI.baseTitle || document.title;
+      }, 60000);
+    } catch { }
+  }
+
+  /** 弹一条桌面通知；同一个 key 一分钟内只弹一次，免得同一条通报刷屏 */
+  function desktopNotify(title, body, key) {
+    if (!NOTI.on || notifyPerm() !== 'granted') return;
+    const now = Date.now();
+    if (now - (NOTI.seen.get(key) || 0) < 60000) return;
+    NOTI.seen.set(key, now);
+    if (NOTI.seen.size > 80) NOTI.seen.clear();
+    try {
+      const n = new Notification(title, { body, tag: key, requireInteraction: true, silent: true });
+      n.onclick = () => { try { window.focus(); } catch { } try { n.close(); } catch { } };
+      setTimeout(() => { try { n.close(); } catch { } }, 180000);
+    } catch { }
+    beep();
+    flashTitle(title.split(' ')[0]);
+  }
+
+  /* 通报正文：服务器偶尔只下发翻译 key，认不出中文就退回默认句 */
+  const noticeText = (m) => {
+    const t = typeof m.text === 'string' ? m.text : '';
+    return /[\u4e00-\u9fa5]/.test(t) ? t : '';
+  };
+  const noticeWho = (m) => (typeof m.from === 'string' && m.from ? m.from + '：' : '');
+
+  function handleNotice(m) {
+    try {
+      const text = noticeText(m);
+      if (m.celebration) {
+        const id = m.celebration.id != null ? String(m.celebration.id) : (text || 'x');
+        desktopNotify('灵玉阁 · 喜帖', noticeWho(m) + (text || '有人发喜帖了，去沾喜气'), 'celeb:' + id);
+      }
+      if (m.kind === 'tribulation' || /渡劫/.test(text)) {
+        desktopNotify('道友渡劫 · 快去护法', noticeWho(m) + (text || '有人正在渡劫，速去护法'),
+          'trib:' + (m.from || '') + (text.slice(0, 30)));
+      }
+    } catch { }          /* 提醒出问题不能影响存档嗅探 */
+  }
+
+  /** 标题栏那枚 🔔 的状态：金色=开着，灰=关着，暗红=被浏览器拦了 */
+  function syncBell() {
+    const b = UI.shadow && UI.shadow.querySelector('[data-k=bell]');
+    if (!b) return;
+    const perm = notifyPerm();
+    const live = perm === 'granted' && NOTI.on;
+    b.style.color = live ? '#f0d999' : (perm === 'denied' ? '#c08585' : '#9fb0c6');
+    b.textContent = live ? '🔔' : '🔕';
+    b.title = perm === 'granted'
+      ? (NOTI.on ? '桌面提醒已开启：渡劫 / 喜帖会弹 Windows 通知（点一下关闭）' : '桌面提醒已关闭（点一下开启）')
+      : perm === 'denied' ? '通知被浏览器拦住了：点地址栏左边图标 → 通知 → 允许'
+        : '点一下开启桌面提醒：道友渡劫 / 灵玉阁喜帖';
+  }
+
+  async function toggleNotify() {
+    if (!notifySupported()) { alert('这个浏览器不支持桌面通知。'); return; }
+    if (Notification.permission === 'denied') {
+      alert('通知被浏览器拦住了。\n点地址栏左边的图标 → 「通知」→ 允许，然后刷新页面。');
+      return;
+    }
+    if (Notification.permission === 'granted') {
+      NOTI.on = !NOTI.on;
+      try { localStorage.setItem(NKEY, NOTI.on ? '1' : '0'); } catch { }
+      syncBell();
+      if (NOTI.on) { beep(); testToast(); }
+      return;
+    }
+    const p = await Notification.requestPermission();
+    NOTI.on = p === 'granted';
+    try { localStorage.setItem(NKEY, NOTI.on ? '1' : '0'); } catch { }
+    syncBell();
+    if (NOTI.on) { beep(); testToast(); }
+  }
+
+  function testToast() {
+    try {
+      new Notification('收益监控 · 桌面提醒已开启', {
+        body: '道友渡劫、灵玉阁喜帖会在这里提醒你', tag: 'xl-on',
+      });
+    } catch { }
   }
 
   /* ============================================================
@@ -956,6 +1092,7 @@
     const hd = el('div', 'hd');
     hd.innerHTML = `<b>收益监控</b><span class="sub" data-k="sub">等待连接…</span>
       <button data-act="update" class="chip calm" data-k="upd" title="自动更新已开启；点这里立即打开安装页覆盖安装">v${SCRIPT_VER}</button>
+      <button data-act="bell" data-k="bell" title="桌面提醒：道友渡劫 / 灵玉阁喜帖">🔕</button>
       <button data-act="market" title="刷新坊市行情">⟳</button>
       <button data-act="reload" title="刷新页面：脚本更新后点这里让新版立刻生效">↻</button>
       <button data-act="min" title="收起/展开">—</button>`;
@@ -975,6 +1112,7 @@
     UI.root = host; UI.shadow = sh; UI.body = body; UI.wrap = wrap;
     bindActions();
     applyCollapsed();          /* 首屏就按 UI.collapsed（true）缩起来 */
+    syncBell();                /* 🔔 先按当前授权状态上好色 */
 
     /* 拖动 */
     let drag = null;
@@ -1000,6 +1138,8 @@
       } else if (act === 'market') {
         const ok = requestMarket();
         if (!ok) alert('行情查询未发出：请确认已进入游戏且连接正常');
+      } else if (act === 'bell') {
+        toggleNotify();
       }
     });
 
@@ -3897,6 +4037,24 @@
       </div>
     </div>
     <div class="card">
+      <h4>桌面提醒 · 渡劫 / 喜帖</h4>
+      <div class="hint">
+        点标题栏那枚 <b>🔔</b> 授权之后，游戏里出现<b>道友渡劫</b>或<b>灵玉阁喜帖</b>时，
+        会在 Windows 右下角弹一条系统通知（走通知中心），同时「叮—咚」两声、标签页标题闪一下；<br>
+        页面切到后台、窗口最小化也照弹，<b>点一下通知就切回游戏窗口</b>。<br>
+        · 只认游戏自己的全服通报（WS 的 <code>notice</code> 帧），不发任何包；<br>
+        · 同一条通报一分钟内只弹一次，不会刷屏；<br>
+        · 前提是这个标签页还开着、游戏在线 —— 浏览器整个关了就收不到；<br>
+        · Windows 开了「专注助手 / 勿扰」会吞掉通知，那时候靠声音和标题栏。
+      </div>
+      <div class="row"><span class="k">提醒状态</span><span class="v">${notifyPerm() === 'granted'
+        ? (NOTI.on ? '<span class="tag t-good">已开启</span>' : '<span class="tag t-mute">已关闭</span>')
+        : notifyPerm() === 'denied' ? '<span class="tag t-bad">被浏览器拦截</span>'
+          : notifyPerm() === 'unsupported' ? '<span class="tag t-mute">浏览器不支持</span>'
+            : '<span class="tag t-warn">未授权 · 点标题栏 🔔</span>'}</span></div>
+      <div style="margin-top:6px"><button class="btn" data-act="testnotify">试弹一条</button></div>
+    </div>
+    <div class="card">
       <h4>状态</h4>
       <div class="row"><span class="k">脚本版本</span><span class="v mono">${SCRIPT_VER}</span></div>
       <div class="row"><span class="k">快捷刷新</span><span class="v mini">标题栏 <b>↻</b> 刷新页面（油猴更新完脚本后点它，新版立刻生效）</span></div>
@@ -3938,6 +4096,10 @@
       } else if (act === 'update') {
         /* 打开安装地址，Tampermonkey 会接管并弹出覆盖安装确认 */
         window.open(INSTALL_URL, '_blank');
+      } else if (act === 'testnotify') {
+        /* 还没授权就直接走授权流程，授权完会自动试弹一条 */
+        if (notifyPerm() !== 'granted' || !NOTI.on) { toggleNotify(); return; }
+        beep(); testToast();
       } else if (act === 'reload') {
         /* 油猴更新完脚本后，当前页面跑的还是旧代码，刷一下才是新版 */
         location.reload();
