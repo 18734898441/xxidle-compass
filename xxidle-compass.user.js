@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.22
+// @version      1.6.23
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.22';
+  const SCRIPT_VER = '1.6.23';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1618,12 +1618,19 @@
       }
     }
     if (x.nItems) {
-      body += R('战利品', x.nItems + ' 种 · ' + nf(x.qty) + ' 件');
+      /* 狩猎才叫「战利品」；采集 / 制作 / 炼丹 / 钓鱼这些是「产量」，
+         而且要能一眼看出每小时出多少 —— 判断这份活值不值当看的是流速，不是总数。 */
+      const rate = (v) => {
+        if (!(x.hrs > 0.005)) return '';
+        const r = v / x.hrs;
+        return '<small> ' + nf(r, r < 10 ? 2 : r < 100 ? 1 : 0) + '/时</small>';
+      };
+      body += R(x.hunt ? '战利品' : '产量', x.nItems + ' 种 · ' + nf(x.qty) + ' 件' + rate(x.qty));
       if (x.top.length) {
         /* 按价值列前 4 种（以前只列 2 种，鱼苗/鱼这种大件一多就看不到别的）；
            还有没列出来的就补一句「…另 N 种」，免得以为就这几样。 */
         const more = x.nItems - x.top.length;
-        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q)).join('　')}`
+        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q) + rate(r.q)).join('　')}`
           + (more > 0 ? `<span style="color:#8b7f6a"> …另 ${more} 种</span>` : '') + '</div>';
       }
       body += R('估值', gold(x.val));
