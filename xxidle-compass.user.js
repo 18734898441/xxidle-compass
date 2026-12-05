@@ -8,8 +8,8 @@
 // @match        https://*.xxidle.com/*
 // @run-at       document-start
 // @grant        none
-// @updateURL    https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js
-// @downloadURL  https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js
+// @updateURL    https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js
+// @downloadURL  https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js
 // @supportURL   https://github.com/18734898441/xxidle-compass
 // ==/UserScript==
 
@@ -27,8 +27,8 @@
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
   const SCRIPT_VER = '1.6.19';
-  const INSTALL_URL = 'https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js';
-  const VER_URL = 'https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/version.json';
+  const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
+  const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
 
 
