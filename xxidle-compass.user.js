@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.24
+// @version      1.6.25
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.24';
+  const SCRIPT_VER = '1.6.25';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1562,6 +1562,13 @@
       const sv = sellValue(id);
       return a + q * (sv.est != null ? sv.est : (sv.best != null ? sv.best : (npcPrice(id) || 0)));
     }, 0);
+    /* 两条变现口径分开算：全卖给 NPC，或全挂坊市（近期成交中位价、已扣税）。
+       坊市那条没可靠样本就记 0，卡片上显示「—」，不拿 NPC 价硬凑。 */
+    const valNpc = items.reduce((a, [id, q]) => a + q * (npcPrice(id) || 0), 0);
+    const valMkt = items.reduce((a, [id, q]) => {
+      const sv = sellValue(id);
+      return a + q * (sv.reliable && sv.median ? sv.median * (1 - TAX) : 0);
+    }, 0);
     const top = items.map(([id, q]) => {
       const sv = sellValue(id);
       const unit = sv.est != null ? sv.est : (sv.best != null ? sv.best : (npcPrice(id) || 0));
@@ -1579,7 +1586,7 @@
       stones: cur.stones || 0,
       cult: cur.cultivation || 0,
       xpList, xpSum: xpList.reduce((a, [, v]) => a + v, 0),
-      nItems: items.length, qty, val, top,
+      nItems: items.length, qty, val, valNpc, valMkt, top,
     };
   }
 
@@ -1618,8 +1625,8 @@
       }
     }
     if (x.nItems) {
-      /* 狩猎才叫「战利品」；采集 / 制作 / 炼丹 / 钓鱼这些是「产量」，
-         而且要能一眼看出每小时出多少 —— 判断这份活值不值当看的是流速，不是总数。 */
+      /* 狩猎才叫「战利品」；采集 / 制作 / 炼丹 / 钓鱼这些是「产量」。
+         每小时产量只在「产量」这一行给一次 —— 物品行再重复一遍就是刷屏。 */
       const rate = (v) => {
         if (!(x.hrs > 0.005)) return '';
         const r = v / x.hrs;
@@ -1630,22 +1637,28 @@
         /* 按价值列前 4 种（以前只列 2 种，鱼苗/鱼这种大件一多就看不到别的）；
            还有没列出来的就补一句「…另 N 种」，免得以为就这几样。 */
         const more = x.nItems - x.top.length;
-        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q) + rate(r.q)).join('　')}`
+        body += `<div class="m">${x.top.map(r => esc(zhName(r.id)) + ' ×' + nf(r.q)).join('　')}`
           + (more > 0 ? `<span style="color:#8b7f6a"> …另 ${more} 种</span>` : '') + '</div>';
       }
-      /* 单价：卖商人还是挂坊市，看这两个数就够了。只给价值最高的那一种，
-         免得 4 种产物 × 2 行把卡片撑成两屏；其余的口径在坊市页按物品查。 */
-      if (!x.hunt && x.top[0]) {
-        const sv = sellValue(x.top[0].id);
-        const npcTxt = sv.npc != null ? nf(sv.npc) : '—';
-        const mktTxt = (sv.reliable && sv.median)
-          ? nf(Math.round(sv.median * (1 - TAX)))
-          : (sv.median ? '样本少' : '无成交');
-        body += `<div class="m" title="NPC 回收价 / 坊市近期成交中位价（已扣 3% 税）；成交样本不足时按 NPC 价估算">`
-          + `单价 ${esc(zhName(x.top[0].id))}：NPC ${npcTxt} · 坊市 ${mktTxt}</div>`;
+      if (x.hunt) {
+        body += R('估值', gold(x.val)
+          + (x.hrs > 0.005 ? `<small> ${gold(x.val / x.hrs)}/时</small>` : ''));
+      } else {
+        /* 卖商人和挂坊市是两条完全不同的收入线，分开给「本轮总额 + 每小时」；
+           坊市按近期成交中位价扣掉 3% 税，没有可靠样本就显示「—」而不是硬凑。 */
+        const perH = (v) => (x.hrs > 0.005 && v > 0 ? `<small> ${gold(v / x.hrs)}/时</small>` : '');
+        const t1 = x.top[0];
+        const sv = t1 ? sellValue(t1.id) : null;
+        const npcU = sv && sv.npc != null ? nf(sv.npc) : '—';
+        const mktU = sv && sv.reliable && sv.median ? nf(Math.round(sv.median * (1 - TAX)))
+          : (sv && sv.median ? '样本少' : '无成交');
+        body += `<div class="r" title="只算商人回收价；单价 ${npcU}/件">`
+          + `<span class="k">估值 NPC</span><span class="v">`
+          + (x.valNpc > 0 ? gold(x.valNpc) : '—') + perH(x.valNpc) + '</span></div>';
+        body += `<div class="r" title="按坊市近期成交中位价、已扣 3% 税；单价 ${mktU}/件">`
+          + `<span class="k">估值 坊市</span><span class="v">`
+          + (x.valMkt > 0 ? gold(x.valMkt) : '—') + perH(x.valMkt) + '</span></div>';
       }
-      body += R('估值', gold(x.val)
-        + (x.hrs > 0.005 ? `<small> ${gold(x.val / x.hrs)}/时</small>` : ''));
     }
     if (!x.stones && !x.cult && !x.xpSum && !x.nItems) {
       body += '<div class="m">刚起步，转完一圈这里才有数</div>';
