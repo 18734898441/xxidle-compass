@@ -8,8 +8,11 @@
 ## 安装
 
 1. 浏览器先装 [Tampermonkey](https://www.tampermonkey.net/)。
-2. 点这里安装 / 更新：**[xxidle-compass.user.js](https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js)**
+2. 点这里安装 / 更新：**[xxidle-compass.user.js](https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js)**
 3. 打开 <https://xxidle.com/>，右上角出现「收益监控」浮层即成功。
+
+> 直连 GitHub 慢或打不开时，可改用 CDN 线路
+> [jsDelivr 镜像](https://cdn.jsdelivr.net/gh/18734898441/xxidle-compass@main/xxidle-compass.user.js)（分支缓存 12 小时，更新会慢一点）。
 
 ## 更新
 
