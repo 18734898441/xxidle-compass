@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.26
+// @version      1.6.27
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.26';
+  const SCRIPT_VER = '1.6.27';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -3883,6 +3883,9 @@
     for (const e of hist) {
       if (!e || !e.workId) continue;
       if (/^hunt_/.test(e.workId) !== huntOnly) continue;
+      /* 首领场（hunt_b_*）一小时才刷一轮，收益靠一次性掉落，本来就不是挂机去处，
+         混进「每小时」排名只会把它顶到莫名其妙的位置，直接剔掉。 */
+      if (huntOnly && /^hunt_b_/.test(e.workId)) continue;
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       if (wall < 60000) continue;                 /* 太短的段不参与 */
       let o = by.get(e.workId);
