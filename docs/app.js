@@ -429,12 +429,14 @@
     }
     for (const k of Object.keys(picks)) picks[k] = picks[k].sort((a, b) => b.score - a.score).slice(0, 3);
 
-    const setCards = Object.entries(sets).map(([id, s]) => `<div class="card" style="margin:0">
+    const setCards = Object.entries(sets).map(([id, s]) => `<div class="card" style="margin:0;cursor:pointer"
+        data-setcard="${esc(id)}" title="点开看这套的全部部件">
       <div class="bd">
         <div style="color:#e8cf9a;font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
         <div class="kv" style="margin-top:4px"><span class="k">2 件</span><span style="text-align:right;max-width:70%">${esc(s.two)}</span></div>
         <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
         ${s.pve ? `<div class="kv"><span class="k">首领战</span><span style="text-align:right;max-width:70%;color:#7fd6a5">${esc(s.pve)}</span></div>` : ''}
+        <div class="dim" style="font-size:10.5px;margin-top:4px">点开看这套的部件 →</div>
       </div></div>`).join('');
 
     const noStats = all.length > 0 && all.every(r => !r.atk && !r.def && !r.hp && !r.mana && !r.acc && !r.eva);
@@ -754,6 +756,15 @@
     if (g && g.dataset.gqual != null) { S.set.gearQual = g.dataset.gqual; render(); return; }
     if (g && g.dataset.groot != null) { S.set.gearRoot = g.dataset.groot; render(); return; }
     if (g && g.dataset.gele != null) { S.set.gearElem = g.dataset.gele; render(); return; }
+    const card = e.target.closest('[data-setcard]');
+    if (card) {
+      S.set.gearSet = card.dataset.setcard;
+      S.set.gearRealm = 'all'; S.set.gearElem = 'all'; S.set.gearRoot = 'all'; S.set.gearQual = 'all';
+      render();
+      const view = document.getElementById('view');
+      if (view) view.scrollTop = 0;
+      return;
+    }
     const rst = e.target.closest('[data-greset]');
     if (rst) {
       S.set.gearRealm = 'all'; S.set.gearElem = 'all'; S.set.gearRoot = 'all'; render(); return;
