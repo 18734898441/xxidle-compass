@@ -157,6 +157,16 @@
     return npc;
   }
 
+  /** 坊市能卖出的价：近 7 日成交中位（≥3 笔）扣税，其次买一价扣税；都没有返回 null */
+  function marketValue(id) {
+    const base = String(id).split('~')[0];
+    const m = (S.snap && (S.snap.market[id] || S.snap.market[base])) || null;
+    if (!m) return null;
+    if (m.median != null && (m.trades || 0) >= 3) return m.median * (1 - TAX);
+    if (m.bid != null) return m.bid * (1 - TAX);
+    return null;
+  }
+
   /* ---------------- 表格 ---------------- */
   function table(cols, rows, id, defSort) {
     const st = S.set.sort[id] || defSort || { by: cols[0].k, dir: -1 };
@@ -646,12 +656,16 @@
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       /* 聚合模式忽略 <1 分钟的碎片段；「最近一段」模式不卡长度，1 分钟也照算 */
       if (wall < 60000 && win !== 'last') continue;
-      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0 });
+      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, itemsMkt: 0, itemsNpc: 0, allQ: 0, mktQ: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0 });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
-        const p = priceOf(id);
-        if (p != null) o.items += p * q;
+        const npc = npcPrice(id);
+        const mkt = marketValue(id);
+        o.itemsNpc += (npc != null ? npc : 0) * q;
+        o.itemsMkt += (mkt != null ? mkt : (npc || 0)) * q;
+        o.allQ += q;
+        if (mkt != null) o.mktQ += q;
       }
       /* 消耗：吃掉的丹药/补给，按商人回收价折（和游戏「消耗商人估值」同口径） */
       for (const [id, q] of Object.entries(e.consumed || {})) {
@@ -670,11 +684,14 @@
         name: terr[tid] || tid, kills: o.kills,
         cultH: o.cult / h,
         realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
-        goodsH: o.items / h,                     /* 掉落估值：按坊市价折算，仅供参考 */
+        goodsMktH: o.itemsMkt / h,               /* 掉落：按坊市成交价折（卖得掉才有） */
+        goodsNpcH: o.itemsNpc / h,               /* 掉落：按商人回收价折（人少时的保底） */
+        netMktH: (o.stones + o.itemsMkt - o.cost - o.fees - o.tp) / h,
+        mktCover: o.allQ ? o.mktQ / o.allQ : 0,
+        netNpcH: (o.stones + o.itemsNpc - o.cost - o.fees - o.tp) / h,
         perKill: o.kills ? o.stones / o.kills : 0,
         costH: (o.cost + o.fees) / h,
         tpH: o.tp / h,
-        netH: (o.stones + o.items - o.cost - o.fees - o.tp) / h,
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
@@ -682,8 +699,8 @@
     /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
     const realmSel2 = S.set.combatRealm || 'all';
     const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realm === realmSel2);
-    const gains = pool.filter(r => r.netH >= 0);
-    const losses = pool.filter(r => r.netH < 0).sort((a, b) => a.netH - b.netH);
+    const gains = pool.filter(r => r.netMktH >= 0);
+    const losses = pool.filter(r => r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
@@ -692,7 +709,7 @@
         <span class="dim" style="margin-left:8px">怪物境界</span>
         <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
-        <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
+        <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 净·坊市=灵石+物品卖坊市−消耗 · 净·NPC=物品直接卖商人</span>
       </div>
       ${gains.length ? table([
         { k: 'name', t: '区域', render: r => {
@@ -713,12 +730,17 @@
         { k: 'cultH', t: '修为/时', num: true, render: r => nf(r.cultH, 1) },
         { k: 'realH', t: '灵石/时（掉落）', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
         { k: 'perKill', t: '灵石/杀', num: true, render: r => nf(r.perKill, 1) },
-        { k: 'goodsH', t: '物品估值/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
+        { k: 'goodsMktH', t: '物品·坊市/时', num: true, render: r => {
+            if (!r.mktCover) return '<span class="dim">无成交</span>';
+            return `<span class="dim">${gold(r.goodsMktH)}</span>` + (r.mktCover < 0.5 ? ' <span class="tag">部分</span>' : '');
+          } },
+        { k: 'goodsNpcH', t: '物品·NPC/时', num: true, render: r => `<span class="dim">${gold(r.goodsNpcH)}</span>` },
         { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
         { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
-        { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="${r.netH >= 0 ? 'up' : 'down'}">${gold(r.netH)}</span>` },
+        { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
+        { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
-      ], gains, 'combat', { by: 'netH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
+      ], gains, 'combat', { by: 'netMktH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
     </div>
     ${losses.length ? `<div class="card"><div class="hd"><b>倒贴的区域（${losses.length}）</b><span class="sp"></span>
       <span class="dim">净收益为负，单独列出不混进上面的收益榜</span></div>
@@ -727,9 +749,9 @@
         { k: 'realH', t: '灵石/时', num: true, render: r => gold(r.realH) },
         { k: 'goodsH', t: '物品/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
         { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
-        { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="down">${gold(r.netH)}</span>` },
+        { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="down">${gold(r.netNpcH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
-      ], losses, 'combat-loss', { by: 'netH', dir: 1 })}</div>` : ''}`;
+      ], losses, 'combat-loss', { by: 'netMktH', dir: 1 })}</div>` : ''}`;
   }
 
   function viewData() {
