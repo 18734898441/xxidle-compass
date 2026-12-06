@@ -124,6 +124,7 @@
       gear: snap.gear || {}, abode: snap.abode || null,
       activity: snap.activity || snap.activityCurrent || null,
       history: Array.isArray(snap.history) ? snap.history : [],
+      tpFees: Array.isArray(snap.tpFees) ? snap.tpFees : [],
       market, content: {
         items, works,
         terr: content.terr || snap.terr || {},
@@ -616,6 +617,24 @@
         if (!cur || (e.toAt || 0) > (cur.toAt || 0)) lastSeg.set(e.workId, e);
       }
     }
+    /* 传送费归属：一笔传送费记到它之后最近开始的那段狩猎上（传送→跑路→开打） */
+    const feeByWork = {};
+    const tpFees = (S.snap.tpFees || []).filter(f => f && f.fee > 0);
+    if (tpFees.length) {
+      const segs = S.snap.history
+        .filter(e => e && e.workId && e.workId.startsWith('hunt_') && !e.workId.startsWith('hunt_b_'))
+        .map(e => ({ fromAt: e.fromAt || 0, wall: (e.toAt || 0) - (e.fromAt || 0), wid: e.workId }))
+        .filter(s => s.wall >= 60000)          /* 交给真正会进榜的那段，否则费用会跟着碎片段一起被滤掉 */
+        .sort((a, b) => a.fromAt - b.fromAt);
+      for (const f of tpFees) {
+        let hit = null;
+        for (const s of segs) {
+          if (s.fromAt >= (f.at || 0) - 120000) { hit = s; break; }
+        }
+        if (hit) feeByWork[hit.wid] = (feeByWork[hit.wid] || 0) + f.fee;
+      }
+    }
+
     const agg = {};
     for (const e of S.snap.history) {
       if (cutoff && (e.toAt || 0) < cutoff) continue;
@@ -626,7 +645,7 @@
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       /* 聚合模式忽略 <1 分钟的碎片段；「最近一段」模式不卡长度，1 分钟也照算 */
       if (wall < 60000 && win !== 'last') continue;
-      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0, cost: 0, fees: 0 });
+      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0 });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
@@ -652,7 +671,8 @@
         goodsH: o.items / h,                     /* 掉落估值：按坊市价折算，仅供参考 */
         perKill: o.kills ? o.stones / o.kills : 0,
         costH: (o.cost + o.fees) / h,
-        netH: (o.stones + o.items - o.cost - o.fees) / h,
+        tpH: o.tp / h,
+        netH: (o.stones + o.items - o.cost - o.fees - o.tp) / h,
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
@@ -690,6 +710,7 @@
         { k: 'perKill', t: '灵石/杀', num: true, render: r => nf(r.perKill, 1) },
         { k: 'goodsH', t: '物品估值/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
         { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
+        { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
         { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="${r.netH >= 0 ? 'up' : 'down'}">${gold(r.netH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
       ], gains, 'combat', { by: 'netH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
