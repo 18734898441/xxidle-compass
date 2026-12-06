@@ -1,1 +1,0 @@
-import{r as e}from"./react-3ffa14b2.js";function f(c,n="desc",i=[]){const[s,a]=e.useState(c),[r,o]=e.useState(n);return{sortKey:s,sortDir:r,direction:r==="asc"?1:-1,toggleSort:t=>{if(t===s){o(u=>u==="asc"?"desc":"asc");return}a(t),o(i.includes(t)?"asc":"desc")}}}export{f as u};
