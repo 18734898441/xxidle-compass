@@ -1,13 +1,17 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.35
+// @version      1.7.0
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
 // @match        https://*.xxidle.com/*
+// @match        https://18734898441.github.io/xxidle-compass/*
 // @run-at       document-start
-// @grant        none
+// @grant        unsafeWindow
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @updateURL    https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js
 // @downloadURL  https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js
 // @supportURL   https://github.com/18734898441/xxidle-compass
@@ -15,8 +19,20 @@
 
 (function () {
   'use strict';
-  if (window.__XL_COMPASS__) return;
-  window.__XL_COMPASS__ = true;
+  /* 沙箱环境：装了 @grant 后油猴会把脚本放进沙箱，window 是代理，
+     真正要改页面（WebSocket / Notification / 全局调试对象）必须走 unsafeWindow。 */
+  const W = (typeof unsafeWindow !== 'undefined' && unsafeWindow) ? unsafeWindow : window;
+  if (W.__XL_COMPASS__) return;
+  W.__XL_COMPASS__ = true;
+
+  const IS_GAME = /(^|\.)xxidle\.com$/i.test(location.hostname);
+  const IS_SITE = /^18734898441\.github\.io$/i.test(location.hostname) && location.pathname.indexOf('/xxidle-compass') === 0;
+  const GMSTORE = {
+    get: typeof GM_getValue === 'function' ? GM_getValue : null,
+    set: typeof GM_setValue === 'function' ? GM_setValue : null,
+    watch: typeof GM_addValueChangeListener === 'function' ? GM_addValueChangeListener : null,
+  };
+  const BRIDGE_KEY = 'compass-snapshot-v1';
 
   /* ============================================================
    * 更新机制
@@ -26,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.35';
+  const SCRIPT_VER = '1.7.0';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -166,7 +182,7 @@
   const countSince = (arr, from) => arr.reduce((a, x) => a + (x.at >= from ? 1 : 0), 0);
 
   (function installHook() {
-    const Native = window.WebSocket;
+    const Native = W.WebSocket;
     if (!Native) return;
     const Patched = class extends Native {
       constructor(url, protocols) {
@@ -180,7 +196,7 @@
       }
     };
     try { Object.defineProperty(Patched, 'name', { value: 'WebSocket' }); } catch { }
-    window.WebSocket = Patched;
+    W.WebSocket = Patched;
   })();
 
   /* ============================================================
@@ -352,7 +368,7 @@
      AudioContext 必须在用户手势里创建/恢复，所以只在点 🔔 时取一次。 */
   function beep() {
     try {
-      const AC = window.AudioContext || window.webkitAudioContext;
+      const AC = W.AudioContext || W.webkitAudioContext;
       if (!AC) return;
       NOTI.ctx = NOTI.ctx || new AC();
       if (NOTI.ctx.state === 'suspended') NOTI.ctx.resume();
@@ -390,7 +406,7 @@
     if (NOTI.seen.size > 80) NOTI.seen.clear();
     try {
       const n = new Notification(title, { body, tag: key, requireInteraction: true, silent: true });
-      n.onclick = () => { try { window.focus(); } catch { } try { n.close(); } catch { } };
+      n.onclick = () => { try { W.focus(); } catch { } try { n.close(); } catch { } };
       setTimeout(() => { try { n.close(); } catch { } }, 180000);
     } catch { }
     beep();
@@ -4491,7 +4507,7 @@
         render(true);
       } else if (act === 'update') {
         /* 打开安装地址，Tampermonkey 会接管并弹出覆盖安装确认 */
-        window.open(INSTALL_URL, '_blank');
+        W.open(INSTALL_URL, '_blank');
       } else if (act === 'testnotify') {
         /* 还没授权就直接走授权流程，授权完会自动试弹一条 */
         if (notifyPerm() !== 'granted' || !NOTI.on) { toggleNotify(); return; }
@@ -4601,7 +4617,7 @@
     updateAbodeCard();                   /* 右上角洞府浮标：有收获 / 在营造时才出现 */
     setInterval(updateAbodeCard, 1000);
     /* 排障用：控制台敲 __xlAct() 就能看到「在不在游戏里 / 有没有在干活 / 卡片记的什么位置」 */
-    window.__xlAct = () => ({
+    W.__xlAct = () => ({
       world: WORLD.on, game: !!S.game, boot: !!document.querySelector('section.entry-loading'),
       work: (S.game && S.game.activityCurrent && S.game.activityCurrent.workId) || null,
       pinned: ACT.pinned, pos: [ACT.l, ACT.t], scale: ACT.s,
@@ -4609,7 +4625,7 @@
     });
     /* 洞府栏舍排障：控制台敲 __xlAbode() 直接看原始 stalls / cages，
        对不上就照着 at / taken / fed 三个字段核对面板算出来的「待收」。 */
-    window.__xlAbode = () => (S.game && S.game.abode) || null;
+    W.__xlAbode = () => (S.game && S.game.abode) || null;
     /* 遮罩层是点出来/点掉/按 Esc 掉的，单靠 1 秒轮询会滞后一眼看出是外挂层，
        所以单独高频盯它 + 点击/按键立刻再看一次 */
     setInterval(syncHudDim, 120);
@@ -4643,12 +4659,114 @@
     setInterval(checkRemoteVersion, 6 * 3600 * 1000);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot, { once: true });
-  } else boot();
+  /* ============================================================
+   * 数据站桥：把存档 / 行情 / 内容表压成一份快照，走 GM 存储交给站点
+   *   · 游戏页：定时（以及数据变化后）写 GM
+   *   · 站点页：收到 compass-refresh-request 就把 GM 里那份递回去
+   * 没装 GM 环境（比如直接页面注入调试）时自动跳过，不影响原功能。
+   * ============================================================ */
+  function buildCompassSnapshot() {
+    const g = S.game;
+    if (!g) return null;
+    const C = S.content;
+    const items = {};
+    if (C && C.items) {
+      for (const [id, it] of Object.entries(C.items)) {
+        if (!it) continue;
+        items[id] = {
+          name: it.name, category: it.category || '', quality: it.quality || '',
+          salePrice: it.salePrice != null ? it.salePrice : null,
+          element: it.element || null,
+          gear: it.gear ? { slot: it.gear.slot || null, realmId: it.gear.realmId || null, stage: it.gear.stage || null } : null,
+        };
+      }
+    }
+    const works = ((C && C.works) || []).map(w => ({
+      id: w.id, name: w.name, skill: w.skill, kind: w.kind || 'gathering',
+      level: w.level, durationMs: w.durationMs, xp: w.xp,
+      inputs: w.inputs || {}, outputs: w.outputs || {},
+    }));
+    const terr = {};
+    if (C && C.terr) for (const [id, v] of C.terr) terr[id] = (v && v.name) || id;
+    const market = {};
+    for (const [id, r] of Object.entries(S.market || {})) {
+      if (!r) continue;
+      market[id] = {
+        bid: r.bid ? r.bid.unitPrice : null,
+        bidQty: r.bid ? (r.bid.quantity || 0) : 0,
+        ask: r.ask ? r.ask.unitPrice : null,
+        askQty: r.ask ? (r.ask.quantity || 0) : 0,
+        median: r.recent ? r.recent.median : null,
+        trades: r.recent ? (r.recent.trades || 0) : 0,
+      };
+    }
+    return {
+      v: 1, at: Date.now(),
+      account: {
+        name: S.selfName || '',
+        realmId: g.realm ? g.realm.id : '',
+        stage: g.realm ? g.realm.stage : 0,
+        cultivation: g.realm ? g.realm.cultivation : 0,
+        stones: g.currency && g.currency.spiritStones != null ? g.currency.spiritStones : null,
+      },
+      roots: g.roots || null,
+      skills: g.skills || {},
+      market,
+      content: { items, works, terr },
+      history: (g.activityHistory || []).slice(-200),
+      activity: g.activityCurrent || null,
+      abode: g.abode || null,
+    };
+  }
+
+  function pushCompassSnapshot() {
+    if (!GMSTORE.set) return false;
+    try {
+      const snap = buildCompassSnapshot();
+      if (!snap) return false;
+      GMSTORE.set(BRIDGE_KEY, JSON.stringify(snap));
+      S.bridgedAt = Date.now();
+      return true;
+    } catch { return false; }
+  }
+
+  if (IS_SITE) {
+    /* 站点页：只做桥，不渲染游戏面板 */
+    document.addEventListener('compass-refresh-request', (ev) => {
+      let id = '';
+      try { id = (JSON.parse(ev.detail) || {}).id || ''; } catch { }
+      const reply = (payload) => {
+        try {
+          document.dispatchEvent(new CustomEvent('compass-sync-response', {
+            detail: JSON.stringify(Object.assign({ source: 'compass-script', id, protocol: 1 }, payload)),
+          }));
+        } catch { }
+      };
+      if (!GMSTORE.get) { reply({ error: '脚本没有 GM 存储权限，请在油猴里重新安装一次' }); return; }
+      let raw = null;
+      try { raw = GMSTORE.get(BRIDGE_KEY, null); } catch { }
+      if (!raw) { reply({ error: '游戏页还没有快照，请打开游戏页并等一次同步' }); return; }
+      let snap; try { snap = JSON.parse(raw); } catch { reply({ error: '快照不是合法 JSON' }); return; }
+      reply({ snapshot: snap, capturedAt: snap.at || Date.now() });
+    });
+  } else if (IS_GAME) {
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
+    } else boot();
+    /* 首次拿到存档后推一次，之后每 30 秒补推（存档/行情都会变） */
+    let pushed = false;
+    setInterval(() => {
+      if (!S.game) return;
+      if (!pushed || Date.now() - (S.bridgedAt || 0) > 30000) {
+        pushed = pushCompassSnapshot() || pushed;
+      }
+    }, 5000);
+    W.__xlSnapshot = buildCompassSnapshot;
+    W.__xlPushSnapshot = pushCompassSnapshot;
+  }
 
   /* 给调试用 */
-  window.__xlCompass = {
+  W.__xlCompass = {
     S, R, hooks, requestMarket, version: SCRIPT_VER, checkUpdate: checkRemoteVersion,
     ledgerRate, cultRate, actSig, hist: () => CULT_HIST,
   };
