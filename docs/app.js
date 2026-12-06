@@ -643,6 +643,9 @@
       };
     }).sort((a, b) => b.realH - a.realH);
     const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
+    /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
+    const gains = rows.filter(r => r.netH >= 0);
+    const losses = rows.filter(r => r.netH < 0).sort((a, b) => a.netH - b.netH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
@@ -650,7 +653,7 @@
         ${Object.keys(WIN_MS).map(k => `<button class="chip ${win === k ? 'on' : ''}" data-cwin="${k}">${winLabel[k]}</button>`).join('')}
         <span class="sp"></span><span class="dim" style="font-size:11px">灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
       </div>
-      ${rows.length ? table([
+      ${gains.length ? table([
         { k: 'name', t: '区域' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
         { k: 'cultH', t: '修为/时', num: true, render: r => nf(r.cultH, 1) },
@@ -660,8 +663,18 @@
         { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
         { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="${r.netH >= 0 ? 'up' : 'down'}">${gold(r.netH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
-      ], rows, 'combat') : '<div class="bd dim">快照里没有狩猎台账</div>'}
-    </div>`;
+      ], gains, 'combat', { by: 'netH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
+    </div>
+    ${losses.length ? `<div class="card"><div class="hd"><b>倒贴的区域（${losses.length}）</b><span class="sp"></span>
+      <span class="dim">净收益为负，单独列出不混进上面的收益榜</span></div>
+      ${table([
+        { k: 'name', t: '区域' },
+        { k: 'realH', t: '灵石/时', num: true, render: r => gold(r.realH) },
+        { k: 'goodsH', t: '物品/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
+        { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
+        { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="down">${gold(r.netH)}</span>` },
+        { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
+      ], losses, 'combat-loss', { by: 'netH', dir: 1 })}</div>` : ''}`;
   }
 
   function viewData() {
