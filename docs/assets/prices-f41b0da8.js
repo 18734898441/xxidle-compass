@@ -1,1 +1,0 @@
-function u(r){return r?r.source!=="import"?!1:r.trade==null||r.tradeReliable===!1:!0}function t(r,e,n="merchant"){return e==="merchant"?!1:r?r.source==="merchant"?!1:r.source!=="import"&&r.source!=="manual"?n==="merchant":e==="trade"?r.trade==null:e==="buy"?r.buy==null:e==="sell"?r.sell==null:e==="none"?!1:r.custom==null:n==="merchant"}export{u as i,t as u};
