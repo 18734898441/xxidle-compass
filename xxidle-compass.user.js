@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.0
+// @version      1.8.1
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.0';
+  const SCRIPT_VER = '1.8.1';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4719,8 +4719,11 @@
     const items = {};
     if (C && C.items) {
       for (const [id, it] of Object.entries(C.items)) {
-        const isBaseGear = it && it.gear && (it.baseId || id) === id;
-        if (!it || (!used.has(id) && !isBaseGear)) continue;
+        /* 装备大全要「基础型号 + 品质变体」：_q_uncommon/_q_rare/_q_epic/_q_legendary 的
+           属性是乘过倍率的真实值；_e_ 五行变体属性不变、只多一条 elements，跳过省体积。 */
+        const QVAR = /_q_(uncommon|rare|epic|legendary)$/;
+        const isGearModel = it && it.gear && ((it.baseId || id) === id || QVAR.test(id));
+        if (!it || (!used.has(id) && !isGearModel)) continue;
         items[id] = {
           name: it.name, category: it.category || '', quality: it.quality || '',
           salePrice: it.salePrice != null ? it.salePrice : null,
