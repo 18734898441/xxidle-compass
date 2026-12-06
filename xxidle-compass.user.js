@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.28
+// @version      1.6.29
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.28';
+  const SCRIPT_VER = '1.6.29';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -147,6 +147,24 @@
     }
   }
 
+  /* 出手方向的嗅探：只认 task 里的「传送」与「遁行符」，用来统计这一趟跑图省了多少。
+     只读：把帧原样交给页面，不改内容、不拦包。 */
+  const COMMUTE = { tp: [], tal: [] };
+  function observeSend(raw) {
+    if (typeof raw !== 'string' || raw.charCodeAt(0) !== 123) return;
+    let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || m.t !== 'task' || !m.cmd) return;
+    const at = Date.now();
+    if (m.cmd.c === 'waystation_teleport') {
+      COMMUTE.tp.push({ at, to: m.cmd.targetId || '' });
+      if (COMMUTE.tp.length > 400) COMMUTE.tp.shift();
+    } else if (m.cmd.c === 'use_talisman' && /talisman/.test(m.cmd.itemId || '')) {
+      COMMUTE.tal.push({ at, id: m.cmd.itemId });
+      if (COMMUTE.tal.length > 400) COMMUTE.tal.shift();
+    }
+  }
+  const countSince = (arr, from) => arr.reduce((a, x) => a + (x.at >= from ? 1 : 0), 0);
+
   (function installHook() {
     const Native = window.WebSocket;
     if (!Native) return;
@@ -155,6 +173,10 @@
         super(url, protocols);
         try { S.socket = this; } catch { }
         this.addEventListener('message', (ev) => onMessage(ev.data));
+      }
+      send(data) {
+        try { observeSend(data); } catch { }
+        return super.send(data);
       }
     };
     try { Object.defineProperty(Patched, 'name', { value: 'WebSocket' }); } catch { }
@@ -1586,6 +1608,10 @@
       return { id, q, v: unit * q };
     }).sort((a, b) => b.v - a.v).slice(0, 4);
     const dmg = repOk && rep.dealt ? Object.values(rep.dealt).reduce((a, b) => a + b, 0) : null;
+    /* 本次作业开始之后用过几次传送 / 遁行符（自己数的，页面刷新后从零开始） */
+    const fromAt = cur.fromAt || 0;
+    const tpN = countSince(COMMUTE.tp, fromAt);
+    const talN = countSince(COMMUTE.tal, fromAt);
     const xp = cur.xp || {};
     const xpList = Object.entries(xp).filter(([, v]) => v > 0);
     return {
@@ -1597,6 +1623,7 @@
       stones: cur.stones || 0,
       cult: cur.cultivation || 0,
       xpList, xpSum: xpList.reduce((a, [, v]) => a + v, 0),
+      tpN, talN,
       nItems: items.length, qty, val, valNpc, valMkt, top,
     };
   }
@@ -1634,6 +1661,11 @@
       if (x.xpList.length > 1) {
         body += `<div class="m">${x.xpList.map(([k, v]) => (ELEM_CN[k] || SKILL_CN[k] || zhName(k)) + ' ' + nf(v)).join('　')}</div>`;
       }
+    }
+    if (x.tpN || x.talN) {
+      const perH = x.hrs > 0.1 && x.tpN ? `<small> ${nf(x.tpN / x.hrs, 1)}/时</small>` : '';
+      body += R('跑图', (x.tpN ? '传送 ' + x.tpN + ' 次' + perH : '')
+        + (x.tpN && x.talN ? ' · ' : '') + (x.talN ? '符 ' + x.talN + ' 张' : ''));
     }
     if (x.nItems) {
       /* 狩猎才叫「战利品」；采集 / 制作 / 炼丹 / 钓鱼这些是「产量」。
@@ -4015,6 +4047,15 @@
       <div class="row"><span class="k">击杀速率</span><span class="v mono">${kphWall != null ? nf(kphWall, 1) + ' 只/时' : '—'}${kphFight != null ? '<span class="tag t-mute">纯战斗 ' + nf(kphFight, 0) + '/时</span>' : ''}</span></div>
       <div class="row"><span class="k">DPS</span><span class="v mono">${dps ? nf(dps, 0) : '—'}</span></div>
       <div class="row"><span class="k">自身承伤</span><span class="v mono">${nf(taken, 0)}</span></div>
+      ${(() => {
+        const from = (g.activityCurrent && g.activityCurrent.fromAt) || 0;
+        const tp = countSince(COMMUTE.tp, from), tal = countSince(COMMUTE.tal, from);
+        if (!tp && !tal) return '';
+        const h = wallMs ? wallMs / 3600000 : 0;
+        return `<div class="row"><span class="k">跑图</span><span class="v mono">`
+          + (tp ? `传送 ${tp} 次` + (h > 0.1 ? ` · ${nf(tp / h, 1)}/时` : '') : '')
+          + (tal ? (tp ? ' · ' : '') + `符 ${tal} 张` : '') + '</span></div>';
+      })()}
       <div class="row"><span class="k">战败次数</span><span class="v mono ${rep.defeats ? 'up' : ''}">${nf(rep.defeats || 0)}</span></div>
       <div class="hint" style="margin-top:5px">
         「挂机时长」是从进这段猎场到现在（含跑图、等刷、回血），也就是你实际花的时间；
