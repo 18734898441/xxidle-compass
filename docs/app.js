@@ -497,6 +497,17 @@
         ${Object.entries(sets).map(([id, s]) => `<button class="chip ${setSel === id ? 'on' : ''}" data-gset="${esc(id)}">${esc(s.name)}</button>`).join('')}
         <span class="sp"></span><span class="dim">${rows.length} / ${all.length}</span>
       </div>
+      ${rows.length === 0 ? `<div class="toolbar" style="border-top:1px solid var(--line);color:#e0b96b;font-size:11.5px">
+        ⚠ 当前组合没有结果：
+        ${realmSel === 'fit' ? '境界=「我穿得上的」' : realmSel !== 'all' ? '境界=' + esc(REALM_CN[realmSel] || realmSel) : ''}
+        ${slotSel !== 'all' ? ' · 部位=' + esc(SLOT_CN[slotSel] || slotSel) : ''}
+        ${setSel !== 'all' ? ' · 套装=' + esc(setSel ? (sets[setSel] ? sets[setSel].name : setSel) : '无套装') : ''}
+        ${qualSel !== 'all' ? ' · 品质=' + esc(QCN[qualSel] || qualSel) : ''}
+        ${elemSel !== 'all' ? ' · 五行=' + esc(ELEM_CN[elemSel] || elemSel) : ''}
+        ${rootSel === 'fit' ? ' · 只看我能用的' : ''}
+        <span class="sp"></span>
+        <button class="btn mini" data-greset="1">清空境界/五行/灵根</button>
+      </div>` : ''}
       <div class="toolbar" style="border-top:1px solid var(--line)"><span class="dim" style="font-size:11px">
         属性 = 装备自带基础值（品质倍率已计入），<b>不含洗练词条</b>；按表头可排序</span></div>
       ${table([
@@ -743,6 +754,10 @@
     if (g && g.dataset.gqual != null) { S.set.gearQual = g.dataset.gqual; render(); return; }
     if (g && g.dataset.groot != null) { S.set.gearRoot = g.dataset.groot; render(); return; }
     if (g && g.dataset.gele != null) { S.set.gearElem = g.dataset.gele; render(); return; }
+    const rst = e.target.closest('[data-greset]');
+    if (rst) {
+      S.set.gearRealm = 'all'; S.set.gearElem = 'all'; S.set.gearRoot = 'all'; render(); return;
+    }
     if (g && g.dataset.gslot != null) { S.set.gearSlot = g.dataset.gslot; render(); return; }
     if (g && g.dataset.grealm != null) { S.set.gearRealm = g.dataset.grealm; render(); return; }
     if (g && g.dataset.gset != null) { S.set.gearSet = g.dataset.gset; render(); return; }
