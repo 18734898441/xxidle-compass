@@ -646,20 +646,43 @@
       }
     }
 
-    const agg = {};
-    for (const e of S.snap.history) {
-      if (cutoff && (e.toAt || 0) < cutoff) continue;
-      if (win === 'last' && lastSeg.get(e.workId) !== e) continue;
-      const wid = e && e.workId;
-      if (!wid || !wid.startsWith('hunt_')) continue;
-      if (wid.startsWith('hunt_b_')) continue;      /* 首领区域不算常态挂机，单列没意义 */
+    /* 通用掉落：秘境碎片 / 尘封器胚 / 五行为晶，各区域掉落率基本一致，
+       单独按「全部狩猎的每杀均值」摊，避免某个区域样本短、出得多就被高估。 */
+    const UNIVERSAL_RE = /^(unid_gear_\d+|(metal|wood|water|fire|earth)_essence|realm_shard)$/;
+    const isUniv = (id) => UNIVERSAL_RE.test(String(id).split('~')[0]);
+
+    const scope = S.snap.history.filter(e => {
+      if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) return false;
+      if (cutoff && (e.toAt || 0) < cutoff) return false;
+      if (win === 'last' && lastSeg.get(e.workId) !== e) return false;
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
-      /* 聚合模式忽略 <1 分钟的碎片段；「最近一段」模式不卡长度，1 分钟也照算 */
-      if (wall < 60000 && win !== 'last') continue;
+      if (wall < 60000 && win !== 'last') return false;
+      return true;
+    });
+
+    /* 先算通用掉落的全局每杀率 */
+    let gKills = 0;
+    const gUniv = {};
+    for (const e of scope) {
+      gKills += e.cycles || 0;
+      for (const [id, q] of Object.entries(e.items || {})) {
+        const b = String(id).split('~')[0];
+        if (isUniv(b)) gUniv[b] = (gUniv[b] || 0) + q;
+      }
+    }
+    const gRate = {};
+    for (const [id, q] of Object.entries(gUniv)) if (gKills) gRate[id] = q / gKills;
+
+    const agg = {};
+    for (const e of scope) {
+      const wid = e.workId;
+      const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, itemsMkt: 0, itemsNpc: 0, allQ: 0, mktQ: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0, qty: {} });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
+        const b = String(id).split('~')[0];
+        if (isUniv(b)) continue;                    /* 通用掉落不按本区域实测算 */
         const npc = npcPrice(id);
         const mkt = marketValue(id);
         o.itemsNpc += (npc != null ? npc : 0) * q;
@@ -668,12 +691,27 @@
         o.qty[id] = (o.qty[id] || 0) + q;
         if (mkt != null) o.mktQ += q;
       }
-      /* 消耗：吃掉的丹药/补给，按商人回收价折（和游戏「消耗商人估值」同口径） */
       for (const [id, q] of Object.entries(e.consumed || {})) {
         const npc = npcPrice(id);
         if (npc != null) o.cost += npc * q;
       }
     }
+
+    /* 再把通用掉落按「全局每杀均值 × 本区域击杀数」补进去 */
+    for (const o of Object.values(agg)) {
+      for (const [id, rate] of Object.entries(gRate)) {
+        const q = rate * o.kills;
+        if (!(q > 0)) continue;
+        const npc = npcPrice(id);
+        const mkt = marketValue(id);
+        o.itemsNpc += (npc != null ? npc : 0) * q;
+        o.itemsMkt += (mkt != null ? mkt : (npc || 0)) * q;
+        o.allQ += q;
+        if (mkt != null) o.mktQ += q;
+        o.qty[id + '@univ'] = q;
+      }
+    }
+
     const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
       const h = o.wall / 3600000;
       const tid = o.wid.replace(/^hunt_/, '');
@@ -870,12 +908,14 @@
 
   /* ---------------- 掉落明细弹窗 ---------------- */
   function openDropModal(row) {
-    const items = Object.entries(row.qty || {}).map(([id, q]) => {
+    const items = Object.entries(row.qty || {}).map(([idRaw, q]) => {
+      const univ = idRaw.endsWith('@univ');
+      const id = idRaw.replace('@univ', '');
       const it = S.snap.content.items[String(id).split('~')[0]] || {};
       const npc = npcPrice(id);
       const mkt = marketValue(id);
       return {
-        id, name: it.name || id, qty: q,
+        id, univ, name: it.name || id, qty: q,
         perKill: row.kills ? q / row.kills : 0,
         npc, mkt,
         mktH: ((mkt != null ? mkt : (npc || 0)) * q) / row.hours,
@@ -893,7 +933,7 @@
         </tr></thead><tbody>
           <tr><td>灵石（直接掉落）</td><td class="num">${nf(row.realH * row.hours, 0)}</td><td class="num">${nf(row.perKill, 1)}</td><td class="num dim">—</td><td class="num up">${gold(row.realH)}</td><td class="num dim">—</td><td class="num up">${gold(row.realH)}</td></tr>
           ${items.map(x => `<tr>
-            <td>${esc(x.name)}</td>
+            <td>${esc(x.name)}${x.univ ? ' <span class="tag">全局均值</span>' : ''}</td>
             <td class="num">${nf(x.qty)}</td>
             <td class="num">${x.perKill.toFixed(3)}</td>
             <td class="num">${x.mkt != null ? gold(x.mkt) : '<span class="dim">无成交</span>'}</td>
