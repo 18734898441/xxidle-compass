@@ -130,6 +130,7 @@
         terr: content.terr || snap.terr || {},
         terrBand: content.terrBand || snap.terrBand || {},
         terrElem: content.terrElem || snap.terrElem || {},
+        terrKinds: content.terrKinds || snap.terrKinds || {},
         bossSets: content.bossSets || snap.bossSets || {},
       },
     };
@@ -662,9 +663,10 @@
       const h = o.wall / 3600000;
       const tid = o.wid.replace(/^hunt_/, '');
       const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {}, elems = S.snap.content.terrElem || {};
+      const kinds = (S.snap.content.terrKinds || {})[tid] || [];
       return {
         tid, band: bands[tid] || 0, realm: BAND_REALM[bands[tid]] || '',
-        elems: elems[tid] || [],
+        elems: elems[tid] || [], kinds,
         name: terr[tid] || tid, kills: o.kills,
         cultH: o.cult / h,
         realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
@@ -693,12 +695,15 @@
         <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
       </div>
       ${gains.length ? table([
-        { k: 'name', t: '区域' },
+        { k: 'name', t: '区域', render: r => {
+            const spawn = r.kinds.length ? ` · 刷：${r.kinds.map(k => k[0] + (k[3] ? '×' + k[3] : '')).join('、')}` : '';
+            return `<span title="${esc(spawn || '')}">${esc(r.name)}</span>`;
+          } },
         { k: 'band', t: '妖兽境界', render: r => r.realm
             ? `<span class="tag ${REALM_TAG[r.realm] || ''}">${r.realm}·${r.band}档</span>`
             : '<span class="dim">—</span>' },
         { k: 'elems', t: '妖兽五行', raw: r => r.elems.join(','), render: r => {
-            if (!r.elems.length) return '<span class="dim">—</span>';
+            if (!r.elems.length) return r.kinds.length ? '<span class="tag">人形</span>' : '<span class="dim">—</span>';
             const myRoot = (S.set.myRoots || S.snap.account.roots || {}).primary || '';
             const counter = KEEPS[myRoot];
             return r.elems.map(e => `<span class="tag ${e === counter ? 'good' : ''}">${ELEM_CN[e] || e}</span>`).join(' ')
