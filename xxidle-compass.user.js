@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.7.1
+// @version      1.7.2
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.7.1';
+  const SCRIPT_VER = '1.7.2';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1278,6 +1278,7 @@
       <button data-act="bell" data-k="bell" title="桌面提醒：道友渡劫 / 灵玉阁喜帖">🔕</button>
       <button data-act="market" title="刷新坊市行情">⟳</button>
       <button data-act="reload" title="刷新页面：脚本更新后点这里让新版立刻生效">↻</button>
+      <button data-act="site" title="打开收益罗盘数据站（行情/制作/采集/狩猎全在那边算）">站</button>
       <button data-act="min" title="收起/展开">—</button>`;
     wrap.appendChild(hd);
 
@@ -4371,6 +4372,15 @@
   function renderHelp() {
     return `
     <div class="card">
+      <h4>数据站（可选）</h4>
+      <div class="hint">
+        <b>收益罗盘数据站</b>：行情/制作/采集/狩猎放到浏览器里算，带多列排序和价格历史。<br>
+        <a href="https://18734898441.github.io/xxidle-compass/" target="_blank" rel="noopener">https://18734898441.github.io/xxidle-compass/</a><br>
+        标题栏那个 <b>站</b> 按钮直接打开。数据怎么过去：本脚本在游戏页每 30 秒把快照写进油猴存储，
+        在站点点「同步」时，同一份脚本从存储里读出来交给页面——<b>全程不经过任何服务器</b>，存档不会离开你的浏览器。
+      </div>
+    </div>
+    <div class="card">
       <h4>它怎么工作的</h4>
       <div class="hint">
         本脚本<b>不代替你操作</b>，只做三件事：<br>
@@ -4529,6 +4539,8 @@
           }
         }
         saveMktFilter(); render(false);
+      } else if (act === 'site') {
+        W.open('https://18734898441.github.io/xxidle-compass/', '_blank', 'noopener');
       } else if (act === 'cat') {
         const c = t.getAttribute('data-c');
         if (!c) return;
