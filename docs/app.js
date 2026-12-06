@@ -361,6 +361,7 @@
   const REALM_ORDER = ['ningqi', 'zhuji', 'jindan', 'yuanying', 'huashen', 'lianxu', 'heti', 'dacheng', 'dujie'];
   const SLOT_ORDER = [['weapon', '法器'], ['head', '头冠'], ['armour', '护甲'], ['legs', '护腿'], ['feet', '鞋履'], ['accessory', '饰品']];
   const QUALITY_ORDER = ['ordinary', 'uncommon', 'rare', 'epic', 'legendary'];
+  const ELEM_ORDER = ['metal', 'wood', 'water', 'fire', 'earth'];
   const realmRank = (id) => { const i = REALM_ORDER.indexOf(id); return i < 0 ? 99 : i; };
 
   function gearRows() {
@@ -396,6 +397,7 @@
     const slotSel = S.set.gearSlot || 'all', setSel = S.set.gearSet || 'all';
     const realmSel = S.set.gearRealm || 'all';
     const qualSel = S.set.gearQual || 'all', rootSel = S.set.gearRoot || 'all';
+    const elemSel = S.set.gearElem || 'all';
 
     /* 武器要吃对应灵根：元素不在主根/辅根里就是穿不上 */
     const usable = (r) => r.slot !== 'weapon' || !r.element || !myEls.length || myEls.includes(r.element);
@@ -404,12 +406,16 @@
       if (slotSel !== 'all' && r.slot !== slotSel) return false;
       if (setSel !== 'all' && r.set !== setSel) return false;
       if (qualSel !== 'all' && r.quality !== qualSel) return false;
+      if (elemSel !== 'all' && r.element !== elemSel) return false;
       if (rootSel === 'fit' && !usable(r)) return false;
       if (realmSel === 'fit' && realmRank(r.realm) > myRank) return false;
       if (realmSel !== 'all' && realmSel !== 'fit' && r.realm !== realmSel) return false;
       if (q && !(r.name.includes(q) || r.id.includes(q))) return false;
       return true;
     }).sort((a, b) => b.score - a.score);
+
+    const elemCount = {};
+    for (const r of all) if (r.element) elemCount[r.element] = (elemCount[r.element] || 0) + 1;
 
     /* 六部位：按「基础型号」计数，不按品质变体重复数 */
     const slotBases = {};
@@ -454,9 +460,17 @@
         <button class="chip ${realmSel === 'all' ? 'on' : ''}" data-grealm="all">全部</button>
         <button class="chip ${realmSel === 'fit' ? 'on' : ''}" data-grealm="fit">我穿得上的</button>
         ${realmIds.map(r => `<button class="chip ${realmSel === r ? 'on' : ''}" data-grealm="${r}">${esc(REALM_CN[r] || r)}</button>`).join('')}
-        <span class="dim" style="margin-left:8px">灵根</span>
-        <button class="chip ${rootSel === 'all' ? 'on' : ''}" data-groot="all">全部</button>
-        <button class="chip ${rootSel === 'fit' ? 'on' : ''}" data-groot="fit">只看法器我能用的</button>
+      </div>
+      <div class="toolbar">
+        <span class="dim">五行</span>
+        <button class="chip ${elemSel === 'all' ? 'on' : ''}" data-gele="all">全部</button>
+        ${ELEM_ORDER.map(e => {
+          const mine = myEls.includes(e);
+          const label = mine ? `${ELEM_CN[e]}<span class="dim" style="font-size:9.5px;margin-left:2px">${e === roots.primary ? '主' : '辅'}</span>` : ELEM_CN[e];
+          return `<button class="chip ${elemSel === e ? 'on' : ''}" data-gele="${e}"
+            style="${elemSel === e ? '' : 'color:' + (mine ? 'var(--gold)' : '#8d9884')}">${label} ${elemCount[e] || 0}</button>`;
+        }).join('')}
+        <button class="chip ${rootSel === 'fit' ? 'on' : ''}" data-groot="${rootSel === 'fit' ? 'all' : 'fit'}">只看我能用的</button>
       </div>
       <div class="toolbar">
         <span class="dim">套装</span>
@@ -682,7 +696,7 @@
     tag.className = 'tag ' + (S.sync === 'ok' ? 'good' : S.sync === 'waiting' ? 'warn' : '');
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
-      gearQual: S.set.gearQual, gearRoot: S.set.gearRoot });
+      gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -705,9 +719,10 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
-    const g = e.target.closest('[data-gslot],[data-grealm],[data-gset],[data-gqual],[data-groot]');
+    const g = e.target.closest('[data-gslot],[data-grealm],[data-gset],[data-gqual],[data-groot],[data-gele]');
     if (g && g.dataset.gqual != null) { S.set.gearQual = g.dataset.gqual; render(); return; }
     if (g && g.dataset.groot != null) { S.set.gearRoot = g.dataset.groot; render(); return; }
+    if (g && g.dataset.gele != null) { S.set.gearElem = g.dataset.gele; render(); return; }
     if (g && g.dataset.gslot != null) { S.set.gearSlot = g.dataset.gslot; render(); return; }
     if (g && g.dataset.grealm != null) { S.set.gearRealm = g.dataset.grealm; render(); return; }
     if (g && g.dataset.gset != null) { S.set.gearSet = g.dataset.gset; render(); return; }
@@ -795,6 +810,7 @@
     if (s.gearSet) S.set.gearSet = s.gearSet;
     if (s.gearQual) S.set.gearQual = s.gearQual;
     if (s.gearRoot) S.set.gearRoot = s.gearRoot;
+    if (s.gearElem) S.set.gearElem = s.gearElem;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
