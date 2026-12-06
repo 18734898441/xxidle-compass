@@ -387,7 +387,8 @@
     if (!S.snap) return emptyBox();
     const all = gearRows();
     const sets = S.snap.content.bossSets || {};
-    const roots = S.snap.account.roots || {};
+    const snapRoots = S.snap.account.roots || {};
+    const roots = S.set.myRoots || { primary: snapRoots.primary || '', secondary: snapRoots.secondary || '' };
     const myEls = [roots.primary, roots.secondary].filter(Boolean);
     const myRealm = S.snap.account.realmId || '';
     const myRank = realmRank(myRealm);
@@ -470,6 +471,16 @@
       </div>
       <div class="toolbar">
         <span class="dim">五行</span>
+        <span class="dim" style="font-size:11px">主根</span>
+        <select data-root="primary" class="chip" style="padding:1px 4px">
+          <option value="" ${!roots.primary ? 'selected' : ''}>未定</option>
+          ${ELEM_ORDER.map(e => `<option value="${e}" ${roots.primary === e ? 'selected' : ''}>${ELEM_CN[e]}</option>`).join('')}
+        </select>
+        <span class="dim" style="font-size:11px">辅根</span>
+        <select data-root="secondary" class="chip" style="padding:1px 4px">
+          <option value="" ${!roots.secondary ? 'selected' : ''}>无</option>
+          ${ELEM_ORDER.map(e => `<option value="${e}" ${roots.secondary === e ? 'selected' : ''}>${ELEM_CN[e]}</option>`).join('')}
+        </select>
         <button class="chip ${elemSel === 'all' ? 'on' : ''}" data-gele="all">全部</button>
         ${ELEM_ORDER.map(e => {
           const mine = myEls.includes(e);
@@ -704,7 +715,8 @@
     tag.className = 'tag ' + (S.sync === 'ok' ? 'good' : S.sync === 'waiting' ? 'warn' : '');
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
-      gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem });
+      gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
+      myRoots: S.set.myRoots });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -755,6 +767,16 @@
       localStorage.removeItem(SNAP_KEY); localStorage.removeItem(HIST_KEY);
       S.snap = null; S.hist = []; S.sync = 'idle'; render();
     }
+  });
+
+  document.addEventListener('change', (e) => {
+    const sel = e.target.closest('select[data-root]');
+    if (!sel) return;
+    const snapRoots = (S.snap && S.snap.account.roots) || {};
+    const cur = S.set.myRoots || { primary: snapRoots.primary || '', secondary: snapRoots.secondary || '' };
+    S.set.myRoots = { primary: cur.primary || '', secondary: cur.secondary || '' };
+    S.set.myRoots[sel.dataset.root] = sel.value;
+    render();
   });
 
   document.addEventListener('input', (e) => {
@@ -819,6 +841,7 @@
     if (s.gearQual) S.set.gearQual = s.gearQual;
     if (s.gearRoot) S.set.gearRoot = s.gearRoot;
     if (s.gearElem) S.set.gearElem = s.gearElem;
+    if (s.myRoots) S.set.myRoots = s.myRoots;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
