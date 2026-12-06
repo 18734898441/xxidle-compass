@@ -656,7 +656,7 @@
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       /* 聚合模式忽略 <1 分钟的碎片段；「最近一段」模式不卡长度，1 分钟也照算 */
       if (wall < 60000 && win !== 'last') continue;
-      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, itemsMkt: 0, itemsNpc: 0, allQ: 0, mktQ: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0 });
+      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, itemsMkt: 0, itemsNpc: 0, allQ: 0, mktQ: 0, cost: 0, fees: 0, tp: feeByWork[wid] || 0, qty: {} });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
@@ -665,6 +665,7 @@
         o.itemsNpc += (npc != null ? npc : 0) * q;
         o.itemsMkt += (mkt != null ? mkt : (npc || 0)) * q;
         o.allQ += q;
+        o.qty[id] = (o.qty[id] || 0) + q;
         if (mkt != null) o.mktQ += q;
       }
       /* 消耗：吃掉的丹药/补给，按商人回收价折（和游戏「消耗商人估值」同口径） */
@@ -688,6 +689,7 @@
         goodsNpcH: o.itemsNpc / h,               /* 掉落：按商人回收价折（人少时的保底） */
         netMktH: (o.stones + o.itemsMkt - o.cost - o.fees - o.tp) / h,
         mktCover: o.allQ ? o.mktQ / o.allQ : 0,
+        qty: o.qty, hours: h, wid: o.wid,
         netNpcH: (o.stones + o.itemsNpc - o.cost - o.fees - o.tp) / h,
         perKill: o.kills ? o.stones / o.kills : 0,
         costH: (o.cost + o.fees) / h,
@@ -701,6 +703,7 @@
     const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realm === realmSel2);
     const gains = pool.filter(r => r.netMktH >= 0);
     const losses = pool.filter(r => r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
+    window.__compassDropRows = pool;
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
@@ -714,7 +717,7 @@
       ${gains.length ? table([
         { k: 'name', t: '区域', render: r => {
             const spawn = r.kinds.length ? ` · 刷：${r.kinds.map(k => k[0] + (k[3] ? '×' + k[3] : '')).join('、')}` : '';
-            return `<span title="${esc(spawn || '')}">${esc(r.name)}</span>`;
+            return `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed #445" title="点开看掉落明细${esc(spawn)}">${esc(r.name)}</span>`;
           } },
         { k: 'band', t: '妖兽境界', render: r => r.realm
             ? `<span class="tag ${REALM_TAG[r.realm] || ''}">${r.realm}·${r.band}档</span>`
@@ -865,6 +868,50 @@
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm });
   }
 
+  /* ---------------- 掉落明细弹窗 ---------------- */
+  function openDropModal(row) {
+    const items = Object.entries(row.qty || {}).map(([id, q]) => {
+      const it = S.snap.content.items[String(id).split('~')[0]] || {};
+      const npc = npcPrice(id);
+      const mkt = marketValue(id);
+      return {
+        id, name: it.name || id, qty: q,
+        perKill: row.kills ? q / row.kills : 0,
+        npc, mkt,
+        mktH: ((mkt != null ? mkt : (npc || 0)) * q) / row.hours,
+        npcH: ((npc || 0) * q) / row.hours,
+      };
+    }).sort((a, b) => b.mktH - a.mktH);
+    const totalMkt = items.reduce((a, x) => a + x.mktH, 0);
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" style="width:min(760px,94vw)">
+      <div class="hd">${esc(row.name)} · 掉落明细<span class="dim" style="font-size:11px;margin-left:8px">样本 ${dur(row.hours * 3600000)} · ${nf(row.kills)} 杀</span></div>
+      <div class="bd" style="max-height:64vh;overflow:auto">
+        <table><thead><tr>
+          <th>物品</th><th class="num">总数</th><th class="num">每杀</th><th class="num">坊市单价</th><th class="num">坊市贡献/时</th><th class="num">NPC 单价</th><th class="num">NPC 贡献/时</th>
+        </tr></thead><tbody>
+          <tr><td>灵石（直接掉落）</td><td class="num">${nf(row.realH * row.hours, 0)}</td><td class="num">${nf(row.perKill, 1)}</td><td class="num dim">—</td><td class="num up">${gold(row.realH)}</td><td class="num dim">—</td><td class="num up">${gold(row.realH)}</td></tr>
+          ${items.map(x => `<tr>
+            <td>${esc(x.name)}</td>
+            <td class="num">${nf(x.qty)}</td>
+            <td class="num">${x.perKill.toFixed(3)}</td>
+            <td class="num">${x.mkt != null ? gold(x.mkt) : '<span class="dim">无成交</span>'}</td>
+            <td class="num up">${gold(x.mktH)}${totalMkt ? ` <span class="dim">${(x.mktH / totalMkt * 100).toFixed(0)}%</span>` : ''}</td>
+            <td class="num">${x.npc != null ? gold(x.npc) : '—'}</td>
+            <td class="num dim">${gold(x.npcH)}</td>
+          </tr>`).join('')}
+        </tbody></table>
+        <div class="dim" style="margin-top:8px;font-size:11px">坊市单价 = 近 7 日成交中位（≥3 笔）扣 3% 税，否则买一价扣税；没有报价显示「无成交」，按 NPC 计。</div>
+      </div>
+      <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
+    </div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove();
+    });
+  }
+
   /* ---------------- 价格口径弹窗 ---------------- */
   function openPriceModal() {
     const bg = document.createElement('div');
@@ -885,6 +932,13 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const dropEl = e.target.closest('[data-drop]');
+    if (dropEl) {
+      const wid = dropEl.dataset.drop;
+      const snapRow = (window.__compassDropRows || []).find(r => r.wid === wid);
+      if (snapRow) openDropModal(snapRow);
+      return;
+    }
     const cr = e.target.closest('[data-crealm]');
     if (cr) { S.set.combatRealm = cr.dataset.crealm; render(); return; }
     const cw = e.target.closest('[data-cwin]');
