@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.2
+// @version      1.8.3
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.2';
+  const SCRIPT_VER = '1.8.3';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4319,23 +4319,24 @@
     })() : ''}
 
     <div class="card">
-      <h4>狩猎区域排名 · 每小时</h4>
+      <h4>狩猎区域排名 · 每小时（按实收灵石）</h4>
       ${(() => {
-        const rows = ledgerRows(g, true);
+        const rows = ledgerRows(g, true).slice().sort((a, b) => b.stoneH - a.stoneH);
         if (!rows.length) return `<div class="hint">还没有狩猎台账。进一次猎场打上几分钟，这里会自动按区域排名。</div>`;
         const totalH = rows.reduce((a, r) => a + r.h, 0);
         const bad = rows.some(r => r.npcFallback);
-        return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>灵石/时</th></tr></thead><tbody>
+        return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>实收/时</th><th>掉落/时</th></tr></thead><tbody>
         ${rows.slice(0, 10).map(r => `<tr>
           <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)}">${esc(workName(r.workId))}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
           <td class="mono">${nf(r.cultH, 1)}</td>
           <td class="mono mini">${nf(r.xpH)}</td>
-          <td class="mono up" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.totalH)}</td>
+          <td class="mono up">${gold(r.stoneH)}</td>
+          <td class="mono mini" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.goodsH)}</td>
         </tr>`).join('')}
         </tbody></table>
-        <div class="hint" style="margin-top:5px">按服务器台账折算（含跑图、等刷、存仓），累计 ${nf(totalH, 1)} 小时。
-        ${bad ? '<b style="color:#e0687a">红字</b> = 该区域的掉落没有可靠坊市成交价，只能按 NPC 回收价折算。' : '掉落都有可靠坊市价，按成交中位价扣 3% 税。'}
-        只排打过的区域；没打过的这里不做预测（见下方对比卡的口径说明）。</div>`;
+        <div class="hint" style="margin-top:5px"><b>实收</b> = 服务器台账里这场真正到账的灵石（已扣手续费），排序就按它。
+        <b>掉落</b> = 打出来的东西按坊市近期成交中位价扣 3% 税折算的<b>估值</b>，卖出去才算钱${bad ? '；<b style="color:#e0687a">红字</b>=该区域掉落没有可靠成交价，只能按 NPC 回收价估' : ''}。
+        累计 ${nf(totalH, 1)} 小时，含跑图、等刷、存仓。只排打过的区域。</div>`;
       })()}
     </div>
 
@@ -4367,7 +4368,7 @@
           <td class="mono">${nf(r.cultH, 1)}</td>
           <td class="mono up" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.totalH)}</td></tr>`;
         const bestH = hs[0], bestB = bs[0];
-        return `<table><thead><tr><th>项目</th><th>修为/时</th><th>灵石/时</th></tr></thead><tbody>
+        return `<table><thead><tr><th>项目</th><th>修为/时</th><th>灵石/时<br><span style="font-weight:400;color:#6b7889;font-size:10px">实收+掉落</span></th></tr></thead><tbody>
         ${hs.map(r => row(r, '狩猎')).join('')}
         ${bs.map(r => row(r, '百艺')).join('')}
         </tbody></table>
@@ -4375,7 +4376,7 @@
         ${bestH && bestB ? `当前最好：狩猎 <b>${nf(bestH.cultH, 1)}</b> 修为/时、<b>${gold(bestH.totalH)}</b> 灵石/时；
         百艺 <b>${nf(bestB.cultH, 1)}</b> 修为/时、<b>${gold(bestB.totalH)}</b> 灵石/时。` : ''}
         全部是<b>服务器台账实算</b>（含跑图、存仓、等刷），不是公式外推；修为含「行中修」，所以狩猎那列通常高一截。<br>
-        灵石：掉落物优先按坊市近期成交中位价（扣 3% 税），没有可靠成交样本才用 NPC 回收价，那种行标红、只当保底。<br>
+        <b>灵石 = 实收灵石 + 掉落估值</b>：实收是台账到账的钱，掉落是按坊市成交中位价（扣 3% 税）折的估值，没可靠样本才用 NPC 回收价（该行标红）。<br>
         百艺只列真正干过的活；没干过的没有台账，不做预测。</div>`;
       })()}
     </div>
