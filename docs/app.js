@@ -610,17 +610,20 @@
       const h = o.wall / 3600000;
       return {
         name: (S.snap.content.terr && S.snap.content.terr[o.wid.replace(/^hunt_/, '')]) || o.wid.replace(/^hunt_/, ''), kills: o.kills,
-        cultH: o.cult / h, stoneH: (o.stones + o.items) / h,
+        cultH: o.cult / h,
+        realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
+        goodsH: o.items / h,                     /* 掉落估值：按坊市价折算，仅供参考 */
         killsH: o.kills / h, hours: h,
       };
-    }).sort((a, b) => b.stoneH - a.stoneH);
+    }).sort((a, b) => b.realH - a.realH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">常态挂机区域 · 已排除首领区（hunt_b_）· 含跑图与存仓</span></div>
+      <span class="dim">常态挂机区域 · 已排除首领区 · 实收 = 台账到账灵石，掉落 = 按坊市价折算的估值</span></div>
       ${rows.length ? table([
         { k: 'name', t: '区域' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
         { k: 'cultH', t: '修为/时', num: true, render: r => nf(r.cultH, 1) },
-        { k: 'stoneH', t: '灵石/时', num: true, render: r => `<span class="up">${gold(r.stoneH)}</span>` },
+        { k: 'realH', t: '实收灵石/时', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
+        { k: 'goodsH', t: '掉落估值/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
       ], rows, 'combat') : '<div class="bd dim">快照里没有狩猎台账</div>'}
     </div>`;
