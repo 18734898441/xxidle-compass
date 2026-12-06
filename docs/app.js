@@ -596,6 +596,7 @@
     for (const e of S.snap.history) {
       const wid = e && e.workId;
       if (!wid || !wid.startsWith('hunt_')) continue;
+      if (wid.startsWith('hunt_b_')) continue;      /* 首领区域不算常态挂机，单列没意义 */
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       if (wall < 60000) continue;
       const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0 });
@@ -605,7 +606,7 @@
         if (p != null) o.items += p * q;
       }
     }
-    const rows = Object.values(agg).map(o => {
+    const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
       const h = o.wall / 3600000;
       return {
         name: (S.snap.content.terr && S.snap.content.terr[o.wid.replace(/^hunt_/, '')]) || o.wid.replace(/^hunt_/, ''), kills: o.kills,
@@ -614,7 +615,7 @@
       };
     }).sort((a, b) => b.stoneH - a.stoneH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">来自台账实测，含跑图与存仓</span></div>
+      <span class="dim">常态挂机区域 · 已排除首领区（hunt_b_）· 含跑图与存仓</span></div>
       ${rows.length ? table([
         { k: 'name', t: '区域' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
