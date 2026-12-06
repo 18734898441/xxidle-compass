@@ -86,8 +86,9 @@
         name: v.name || id, category: v.category || '', quality: v.quality || '',
         salePrice: v.salePrice != null ? Number(v.salePrice) : null,
         element: v.element || '',
+        baseId: v.baseId || id,
         gear: v.gear || null,
-        set: v.set || (v.gear && v.gear.set) || '',
+        set: v.set || (v.gear && v.gear.bossSet) || '',
       };
     }
     let works = content.works || snap.works || [];
@@ -123,7 +124,7 @@
       gear: snap.gear || {}, abode: snap.abode || null,
       activity: snap.activity || snap.activityCurrent || null,
       history: Array.isArray(snap.history) ? snap.history : [],
-      market, content: { items, works, terr: content.terr || snap.terr || {} },
+      market, content: { items, works, terr: content.terr || snap.terr || {}, bossSets: content.bossSets || snap.bossSets || {} },
     };
   }
 
@@ -169,6 +170,7 @@
       `<tr><td colspan="${cols.length}" class="dim" style="text-align:center;padding:22px">没有匹配的行</td></tr>`}</tbody></table></div>`;
   }
 
+  const ELEM_CN = { metal: '金', wood: '木', water: '水', fire: '火', earth: '土' };
   function huntTerrName(wid) {
     const tid = String(wid || '').replace(/^hunt_/, '');
     const terr = (S.snap && S.snap.content && S.snap.content.terr) || {};
@@ -206,13 +208,14 @@
     market: ['行情', '坊市报价、利润与承接', viewMarket],
     crafting: ['制作', '丹膳器符的利润与工时', viewCrafting],
     gathering: ['采集', '采集种植饲养的每小时收益', viewGathering],
+    gear: ['装备大全', '六部位装备 · 基础属性 · 境界与套装', viewGear],
     loadout: ['配装', '部位、品质、境界与灵根适配', viewLoadout],
     combat: ['战斗', '狩猎区域与每小时收益', viewCombat],
     data: ['数据', '同步、导入与价格历史', viewData],
   };
   const NAV_META = [
     ['overview', '总览', '◈'], ['market', '行情', '↗'], ['crafting', '制作', '⚗'],
-    ['gathering', '采集', '⛏'], ['loadout', '配装', '⚔'], ['combat', '战斗', '✧'], ['data', '数据', '▤'],
+    ['gathering', '采集', '⛏'], ['gear', '装备大全', '⚔'], ['loadout', '配装', '⌘'], ['combat', '战斗', '✧'], ['data', '数据', '▤'],
   ];
 
   function emptyBox() {
@@ -351,6 +354,132 @@
         { k: 'profitH', t: '灵石/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
         { k: 'xpH', t: '经验/时', num: true, render: r => nf(r.xpH, 0) },
       ], rows, 'gather') : '<div class="bd dim">内容表里没有采集类工作</div>'}
+    </div>`;
+  }
+
+  /* ---------------- 视图：装备大全 ---------------- */
+  const REALM_ORDER = ['ningqi', 'zhuji', 'jindan', 'yuanying', 'huashen', 'lianxu', 'heti', 'dacheng', 'dujie'];
+  const SLOT_ORDER = [['weapon', '法器'], ['head', '头冠'], ['armour', '护甲'], ['legs', '护腿'], ['feet', '鞋履'], ['accessory', '饰品']];
+  const realmRank = (id) => { const i = REALM_ORDER.indexOf(id); return i < 0 ? 99 : i; };
+
+  function gearRows() {
+    const out = [];
+    if (!S.snap) return out;
+    for (const [id, it] of Object.entries(S.snap.content.items)) {
+      if (!it.gear || it.baseId !== id) continue;   /* 只取基础型号，_q_ / _e_ / _t 是变体 */
+      const g = it.gear, st = g.stats || {};
+      out.push({
+        id, name: it.name, slot: g.slot || '', realm: g.realmId || '', stage: g.stage || 0,
+        quality: it.quality || '', tier: g.tier != null ? g.tier : 0, element: g.element || '',
+        atk: st.attack || 0, mana: st.mana || 0, acc: st.accuracy || 0,
+        hp: st.health || 0, eva: st.evasion || 0, def: st.defence || 0,
+        interval: g.intervalMs || 0, set: g.bossSet || '', price: priceOf(id),
+        score: (st.attack || 0) * 3 + (st.defence || 0) * 2 + (st.health || 0) * 0.5
+          + (st.mana || 0) * 0.3 + (st.accuracy || 0) * 1 + (st.evasion || 0) * 2,
+      });
+    }
+    return out;
+  }
+
+  function viewGear() {
+    if (!S.snap) return emptyBox();
+    const all = gearRows();
+    const sets = S.snap.content.bossSets || {};
+    const myRealm = S.snap.account.realmId || '';
+    const myRank = realmRank(myRealm);
+    const realmIds = [...new Set(all.map(r => r.realm))].filter(Boolean).sort((a, b) => realmRank(a) - realmRank(b));
+    const q = (S.set.gearQ || '').trim();
+    const slotSel = S.set.gearSlot || 'all', setSel = S.set.gearSet || 'all', realmSel = S.set.gearRealm || 'all';
+    const rows = all.filter(r => {
+      if (slotSel !== 'all' && r.slot !== slotSel) return false;
+      if (setSel !== 'all' && r.set !== setSel) return false;
+      if (realmSel === 'fit' && realmRank(r.realm) > myRank) return false;
+      if (realmSel !== 'all' && realmSel !== 'fit' && r.realm !== realmSel) return false;
+      if (q && !(r.name.includes(q) || r.id.includes(q))) return false;
+      return true;
+    }).sort((a, b) => b.score - a.score);
+
+    /* 六部位一句话：一个人正好 6 件 */
+    const slotCount = {};
+    for (const r of all) slotCount[r.slot] = (slotCount[r.slot] || 0) + 1;
+
+    /* 当前境界每部位前三 */
+    const picks = {};
+    for (const r of all) {
+      if (realmRank(r.realm) > myRank) continue;
+      (picks[r.slot] = picks[r.slot] || []).push(r);
+    }
+    for (const k of Object.keys(picks)) picks[k] = picks[k].sort((a, b) => b.score - a.score).slice(0, 3);
+
+    const setCards = Object.entries(sets).map(([id, s]) => `<div class="card" style="margin:0">
+      <div class="bd">
+        <div style="color:#e8cf9a;font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
+        <div class="kv" style="margin-top:4px"><span class="k">2 件</span><span style="text-align:right;max-width:70%">${esc(s.two)}</span></div>
+        <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
+        <div class="dim" style="font-size:10.5px;margin-top:3px">${esc(id)}</div>
+      </div></div>`).join('');
+
+    return `
+    <div class="card"><div class="bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <span class="dim">一个角色 6 个部位：</span>
+      ${SLOT_ORDER.map(([k, n]) => `<span class="tag">${n} <b class="mono">${slotCount[k] || 0}</b></span>`).join('')}
+      <span class="dim" style="margin-left:auto">共 ${all.length} 件基础装备 · 变体按品质/五行/强化另计</span>
+    </div></div>
+
+    <div class="card">
+      <div class="toolbar">
+        <button class="chip ${slotSel === 'all' ? 'on' : ''}" data-gslot="all">全部部位</button>
+        ${SLOT_ORDER.map(([k, n]) => `<button class="chip ${slotSel === k ? 'on' : ''}" data-gslot="${k}">${n}</button>`).join('')}
+        <input type="search" id="gq" placeholder="搜装备名" value="${esc(S.set.gearQ || '')}" style="min-width:130px">
+      </div>
+      <div class="toolbar">
+        <span class="dim">境界</span>
+        <button class="chip ${realmSel === 'all' ? 'on' : ''}" data-grealm="all">全部</button>
+        <button class="chip ${realmSel === 'fit' ? 'on' : ''}" data-grealm="fit">我穿得上的</button>
+        ${realmIds.map(r => `<button class="chip ${realmSel === r ? 'on' : ''}" data-grealm="${r}">${esc(REALM_CN[r] || r)}</button>`).join('')}
+      </div>
+      <div class="toolbar">
+        <span class="dim">套装</span>
+        <button class="chip ${setSel === 'all' ? 'on' : ''}" data-gset="all">全部</button>
+        <button class="chip ${setSel === '' ? 'on' : ''}" data-gset="">无套装</button>
+        ${Object.entries(sets).map(([id, s]) => `<button class="chip ${setSel === id ? 'on' : ''}" data-gset="${esc(id)}">${esc(s.name)}</button>`).join('')}
+        <span class="sp"></span><span class="dim">${rows.length} / ${all.length}</span>
+      </div>
+      ${table([
+        { k: 'name', t: '装备', render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>` },
+        { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
+        { k: 'realm', t: '境界', render: r => `${esc(REALM_CN[r.realm] || r.realm)} ${r.stage || ''}` },
+        { k: 'atk', t: '攻击', num: true, render: r => r.atk || '<span class="dim">—</span>' },
+        { k: 'def', t: '防御', num: true, render: r => r.def || '<span class="dim">—</span>' },
+        { k: 'hp', t: '气血', num: true, render: r => r.hp || '<span class="dim">—</span>' },
+        { k: 'mana', t: '灵力', num: true, render: r => r.mana || '<span class="dim">—</span>' },
+        { k: 'acc', t: '命中', num: true, render: r => r.acc || '<span class="dim">—</span>' },
+        { k: 'eva', t: '闪避', num: true, render: r => r.eva || '<span class="dim">—</span>' },
+        { k: 'interval', t: '攻速', num: true, render: r => r.interval ? (r.interval / 1000).toFixed(1) + '秒' : '<span class="dim">—</span>' },
+        { k: 'element', t: '五行', render: r => r.element ? esc(ELEM_CN[r.element] || r.element) : '<span class="dim">—</span>' },
+        { k: 'set', t: '套装', render: r => r.set ? `<span class="tag warn">${esc(sets[r.set] ? sets[r.set].name : r.set)}</span>` : '<span class="dim">—</span>' },
+        { k: 'score', t: '评分', num: true, render: r => nf(r.score, 0) },
+        { k: 'price', t: '坊市价', num: true, render: r => r.price != null ? gold(r.price) : '<span class="dim">—</span>' },
+      ], rows, 'gearall')}
+    </div>
+
+    <div class="card"><div class="hd"><b>按我当前境界（${esc(REALM_CN[myRealm] || myRealm || '未知')}）每部位前三</b>
+      <span class="sp"></span><span class="dim">评分 = 攻×3 + 防×2 + 血×0.5 + 灵×0.3 + 命×1 + 闪×2</span></div>
+      <div class="bd"><div class="grid c3">
+        ${SLOT_ORDER.map(([k, n]) => {
+          const list = picks[k] || [];
+          if (!list.length) return `<div><div class="dim">${n}：无可用</div></div>`;
+          return `<div><div style="color:#cbbf9f;font-size:12px;margin-bottom:3px">${n}</div>
+            ${list.map(r => `<div class="kv"><span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>
+              <span class="mono dim">${nf(r.score, 0)}</span></div>`).join('')}
+          </div>`;
+        }).join('')}
+      </div></div>
+    </div>
+
+    <div class="card"><div class="hd"><b>首领套装（${Object.keys(sets).length} 套）</b><span class="sp"></span>
+      <span class="dim">同套穿 2 / 4 件激活</span></div>
+      <div class="bd"><div class="grid c3">${setCards || '<div class="dim">快照里没有套装表</div>'}</div></div>
     </div>`;
   }
 
@@ -525,7 +654,8 @@
     const tag = document.getElementById('syncTag');
     tag.textContent = S.sync === 'ok' ? '已同步' : S.sync === 'waiting' ? '同步中…' : S.snap ? '本机缓存' : '未同步';
     tag.className = 'tag ' + (S.sync === 'ok' ? 'good' : S.sync === 'waiting' ? 'warn' : '');
-    save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot });
+    save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
+      gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -548,6 +678,10 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const g = e.target.closest('[data-gslot],[data-grealm],[data-gset]');
+    if (g && g.dataset.gslot != null) { S.set.gearSlot = g.dataset.gslot; render(); return; }
+    if (g && g.dataset.grealm != null) { S.set.gearRealm = g.dataset.grealm; render(); return; }
+    if (g && g.dataset.gset != null) { S.set.gearSet = g.dataset.gset; render(); return; }
     const a = e.target.closest('[data-tab],[data-mode],[data-cat],[data-slot],[data-t]');
     if (a && a.dataset.tab) { S.set.tab = a.dataset.tab; render(); return; }
     if (a && a.dataset.mode) { S.set.priceMode = a.dataset.mode; render(); return; }
@@ -572,6 +706,14 @@
   });
 
   document.addEventListener('input', (e) => {
+    if (e.target.id === 'gq') {
+      S.set.gearQ = e.target.value;
+      const p2 = e.target.selectionStart;
+      render();
+      const again2 = document.getElementById('gq');
+      if (again2) { again2.focus(); try { again2.setSelectionRange(p2, p2); } catch { } }
+      return;
+    }
     if (e.target.id !== 'q') return;
     S.set.q = e.target.value;
     const pos = e.target.selectionStart;
@@ -619,6 +761,9 @@
     if (s.priceMode) S.set.priceMode = s.priceMode;
     if (s.cat) S.set.cat = s.cat;
     if (s.slot) S.set.slot = s.slot;
+    if (s.gearSlot) S.set.gearSlot = s.gearSlot;
+    if (s.gearRealm) S.set.gearRealm = s.gearRealm;
+    if (s.gearSet) S.set.gearSet = s.gearSet;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
