@@ -360,16 +360,17 @@
   /* ---------------- 视图：装备大全 ---------------- */
   const REALM_ORDER = ['ningqi', 'zhuji', 'jindan', 'yuanying', 'huashen', 'lianxu', 'heti', 'dacheng', 'dujie'];
   const SLOT_ORDER = [['weapon', '法器'], ['head', '头冠'], ['armour', '护甲'], ['legs', '护腿'], ['feet', '鞋履'], ['accessory', '饰品']];
+  const QUALITY_ORDER = ['ordinary', 'uncommon', 'rare', 'epic', 'legendary'];
   const realmRank = (id) => { const i = REALM_ORDER.indexOf(id); return i < 0 ? 99 : i; };
 
   function gearRows() {
     const out = [];
     if (!S.snap) return out;
     for (const [id, it] of Object.entries(S.snap.content.items)) {
-      if (!it.gear || it.baseId !== id) continue;   /* 只取基础型号，_q_ / _e_ / _t 是变体 */
+      if (!it.gear) continue;                        /* 基础型号 + 品质变体都在表里，_e_ 五行变体已在脚本侧剔除 */
       const g = it.gear, st = g.stats || {};
       out.push({
-        id, name: it.name, slot: g.slot || '', realm: g.realmId || '', stage: g.stage || 0,
+        id, baseId: it.baseId || id, name: it.name, slot: g.slot || '', realm: g.realmId || '', stage: g.stage || 0,
         quality: it.quality || '', tier: g.tier != null ? g.tier : 0, element: g.element || '',
         atk: st.attack || 0, mana: st.mana || 0, acc: st.accuracy || 0,
         hp: st.health || 0, eva: st.evasion || 0, def: st.defence || 0,
@@ -385,28 +386,38 @@
     if (!S.snap) return emptyBox();
     const all = gearRows();
     const sets = S.snap.content.bossSets || {};
+    const roots = S.snap.account.roots || {};
+    const myEls = [roots.primary, roots.secondary].filter(Boolean);
     const myRealm = S.snap.account.realmId || '';
     const myRank = realmRank(myRealm);
     const realmIds = [...new Set(all.map(r => r.realm))].filter(Boolean).sort((a, b) => realmRank(a) - realmRank(b));
+
     const q = (S.set.gearQ || '').trim();
-    const slotSel = S.set.gearSlot || 'all', setSel = S.set.gearSet || 'all', realmSel = S.set.gearRealm || 'all';
+    const slotSel = S.set.gearSlot || 'all', setSel = S.set.gearSet || 'all';
+    const realmSel = S.set.gearRealm || 'all';
+    const qualSel = S.set.gearQual || 'all', rootSel = S.set.gearRoot || 'all';
+
+    /* 武器要吃对应灵根：元素不在主根/辅根里就是穿不上 */
+    const usable = (r) => r.slot !== 'weapon' || !r.element || !myEls.length || myEls.includes(r.element);
+
     const rows = all.filter(r => {
       if (slotSel !== 'all' && r.slot !== slotSel) return false;
       if (setSel !== 'all' && r.set !== setSel) return false;
+      if (qualSel !== 'all' && r.quality !== qualSel) return false;
+      if (rootSel === 'fit' && !usable(r)) return false;
       if (realmSel === 'fit' && realmRank(r.realm) > myRank) return false;
       if (realmSel !== 'all' && realmSel !== 'fit' && r.realm !== realmSel) return false;
       if (q && !(r.name.includes(q) || r.id.includes(q))) return false;
       return true;
     }).sort((a, b) => b.score - a.score);
 
-    /* 六部位一句话：一个人正好 6 件 */
-    const slotCount = {};
-    for (const r of all) slotCount[r.slot] = (slotCount[r.slot] || 0) + 1;
+    /* 六部位：按「基础型号」计数，不按品质变体重复数 */
+    const slotBases = {};
+    for (const r of all) (slotBases[r.slot] = slotBases[r.slot] || new Set()).add(r.baseId || r.id);
 
-    /* 当前境界每部位前三 */
     const picks = {};
     for (const r of all) {
-      if (realmRank(r.realm) > myRank) continue;
+      if (realmRank(r.realm) > myRank || !usable(r)) continue;
       (picks[r.slot] = picks[r.slot] || []).push(r);
     }
     for (const k of Object.keys(picks)) picks[k] = picks[k].sort((a, b) => b.score - a.score).slice(0, 3);
@@ -416,27 +427,36 @@
         <div style="color:#e8cf9a;font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
         <div class="kv" style="margin-top:4px"><span class="k">2 件</span><span style="text-align:right;max-width:70%">${esc(s.two)}</span></div>
         <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
-        <div class="dim" style="font-size:10.5px;margin-top:3px">${esc(id)}</div>
       </div></div>`).join('');
 
     return `
     <div class="card"><div class="bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <span class="dim">一个角色 6 个部位：</span>
-      ${SLOT_ORDER.map(([k, n]) => `<span class="tag">${n} <b class="mono">${slotCount[k] || 0}</b></span>`).join('')}
-      <span class="dim" style="margin-left:auto">共 ${all.length} 件基础型号 · 同款的罕见/稀有/史诗/传说、五行变体与 +N 强化在游戏内按倍率叠加</span>
+      ${SLOT_ORDER.map(([k, n]) => `<span class="tag">${n} <b class="mono">${slotBases[k] ? slotBases[k].size : 0}</b></span>`).join('')}
+      <span class="dim" style="margin-left:auto">基础型号 + 品质变体共 <b class="mono">${all.length}</b> 条
+        · 主根 ${esc(ELEM_CN[roots.primary] || '未知')} 辅根 ${esc(ELEM_CN[roots.secondary] || '—')}</span>
     </div></div>
 
     <div class="card">
       <div class="toolbar">
         <button class="chip ${slotSel === 'all' ? 'on' : ''}" data-gslot="all">全部部位</button>
         ${SLOT_ORDER.map(([k, n]) => `<button class="chip ${slotSel === k ? 'on' : ''}" data-gslot="${k}">${n}</button>`).join('')}
-        <input type="search" id="gq" placeholder="搜装备名" value="${esc(S.set.gearQ || '')}" style="min-width:130px">
+        <input type="search" id="gq" placeholder="搜装备名" value="${esc(S.set.gearQ || '')}" style="min-width:120px">
+      </div>
+      <div class="toolbar">
+        <span class="dim">品质</span>
+        <button class="chip ${qualSel === 'all' ? 'on' : ''}" data-gqual="all">全部</button>
+        ${QUALITY_ORDER.map(qq => `<button class="chip ${qualSel === qq ? 'on' : ''}" data-gqual="${qq}"
+          style="${qualSel === qq ? '' : 'color:' + (QCOLOR[qq] || '#8d9884')}">${QCN[qq] || qq}</button>`).join('')}
       </div>
       <div class="toolbar">
         <span class="dim">境界</span>
         <button class="chip ${realmSel === 'all' ? 'on' : ''}" data-grealm="all">全部</button>
         <button class="chip ${realmSel === 'fit' ? 'on' : ''}" data-grealm="fit">我穿得上的</button>
         ${realmIds.map(r => `<button class="chip ${realmSel === r ? 'on' : ''}" data-grealm="${r}">${esc(REALM_CN[r] || r)}</button>`).join('')}
+        <span class="dim" style="margin-left:8px">灵根</span>
+        <button class="chip ${rootSel === 'all' ? 'on' : ''}" data-groot="all">全部</button>
+        <button class="chip ${rootSel === 'fit' ? 'on' : ''}" data-groot="fit">只看法器我能用的</button>
       </div>
       <div class="toolbar">
         <span class="dim">套装</span>
@@ -448,15 +468,21 @@
       ${table([
         { k: 'name', t: '装备', render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>` },
         { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
+        { k: 'quality', t: '品质', render: r => esc(QCN[r.quality] || r.quality || '—') },
         { k: 'realm', t: '境界', render: r => `${esc(REALM_CN[r.realm] || r.realm)} ${r.stage || ''}` },
-        { k: 'atk', t: '攻击', num: true, render: r => r.atk || '<span class="dim">—</span>' },
-        { k: 'def', t: '防御', num: true, render: r => r.def || '<span class="dim">—</span>' },
-        { k: 'hp', t: '气血', num: true, render: r => r.hp || '<span class="dim">—</span>' },
-        { k: 'mana', t: '灵力', num: true, render: r => r.mana || '<span class="dim">—</span>' },
-        { k: 'acc', t: '命中', num: true, render: r => r.acc || '<span class="dim">—</span>' },
-        { k: 'eva', t: '闪避', num: true, render: r => r.eva || '<span class="dim">—</span>' },
+        { k: 'atk', t: '攻击', num: true, render: r => r.atk ? nf(r.atk, 2) : '<span class="dim">—</span>' },
+        { k: 'def', t: '防御', num: true, render: r => r.def ? nf(r.def, 2) : '<span class="dim">—</span>' },
+        { k: 'hp', t: '气血', num: true, render: r => r.hp ? nf(r.hp, 2) : '<span class="dim">—</span>' },
+        { k: 'mana', t: '灵力', num: true, render: r => r.mana ? nf(r.mana, 2) : '<span class="dim">—</span>' },
+        { k: 'acc', t: '命中', num: true, render: r => r.acc ? nf(r.acc, 2) : '<span class="dim">—</span>' },
+        { k: 'eva', t: '闪避', num: true, render: r => r.eva ? nf(r.eva, 2) : '<span class="dim">—</span>' },
         { k: 'interval', t: '间隔', num: true, render: r => r.interval ? (r.interval / 1000).toFixed(1) + '秒' : '<span class="dim">—</span>' },
-        { k: 'element', t: '五行', render: r => r.element ? esc(ELEM_CN[r.element] || r.element) : '<span class="dim">—</span>' },
+        { k: 'element', t: '五行', render: r => {
+            if (!r.element) return '<span class="dim">—</span>';
+            const ok = usable(r);
+            return `<span style="color:${ok ? 'var(--ink)' : 'var(--muted)'}">${esc(ELEM_CN[r.element] || r.element)}</span>`
+              + (r.slot === 'weapon' && !ok ? ' <span class="tag bad">灵根不符</span>' : '');
+          } },
         { k: 'set', t: '套装', render: r => r.set ? `<span class="tag warn">${esc(sets[r.set] ? sets[r.set].name : r.set)}</span>` : '<span class="dim">—</span>' },
         { k: 'score', t: '评分', num: true, render: r => nf(r.score, 0) },
         { k: 'price', t: '坊市价', num: true, render: r => r.price != null ? gold(r.price) : '<span class="dim">—</span>' },
@@ -464,7 +490,7 @@
     </div>
 
     <div class="card"><div class="hd"><b>按我当前境界（${esc(REALM_CN[myRealm] || myRealm || '未知')}）每部位前三</b>
-      <span class="sp"></span><span class="dim">评分 = 攻×3 + 防×2 + 血×0.5 + 灵×0.3 + 命×1 + 闪×2</span></div>
+      <span class="sp"></span><span class="dim">已排除灵根不符的法器 · 评分 = 攻×3 + 防×2 + 血×0.5 + 灵×0.3 + 命×1 + 闪×2</span></div>
       <div class="bd"><div class="grid c3">
         ${SLOT_ORDER.map(([k, n]) => {
           const list = picks[k] || [];
@@ -655,7 +681,8 @@
     tag.textContent = S.sync === 'ok' ? '已同步' : S.sync === 'waiting' ? '同步中…' : S.snap ? '本机缓存' : '未同步';
     tag.className = 'tag ' + (S.sync === 'ok' ? 'good' : S.sync === 'waiting' ? 'warn' : '');
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
-      gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet });
+      gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
+      gearQual: S.set.gearQual, gearRoot: S.set.gearRoot });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -678,7 +705,9 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
-    const g = e.target.closest('[data-gslot],[data-grealm],[data-gset]');
+    const g = e.target.closest('[data-gslot],[data-grealm],[data-gset],[data-gqual],[data-groot]');
+    if (g && g.dataset.gqual != null) { S.set.gearQual = g.dataset.gqual; render(); return; }
+    if (g && g.dataset.groot != null) { S.set.gearRoot = g.dataset.groot; render(); return; }
     if (g && g.dataset.gslot != null) { S.set.gearSlot = g.dataset.gslot; render(); return; }
     if (g && g.dataset.grealm != null) { S.set.gearRealm = g.dataset.grealm; render(); return; }
     if (g && g.dataset.gset != null) { S.set.gearSet = g.dataset.gset; render(); return; }
@@ -764,6 +793,8 @@
     if (s.gearSlot) S.set.gearSlot = s.gearSlot;
     if (s.gearRealm) S.set.gearRealm = s.gearRealm;
     if (s.gearSet) S.set.gearSet = s.gearSet;
+    if (s.gearQual) S.set.gearQual = s.gearQual;
+    if (s.gearRoot) S.set.gearRoot = s.gearRoot;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
