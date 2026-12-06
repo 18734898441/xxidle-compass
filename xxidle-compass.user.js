@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.3
+// @version      1.8.4
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.3';
+  const SCRIPT_VER = '1.8.4';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4708,6 +4708,11 @@
        全量 4000 多条会写出近 1MB，GM 存储每分钟写一次没必要。 */
     const used = new Set();
     for (const id of Object.keys(S.market || {})) used.add(String(id).split('~')[0]);
+    /* 台账里掉落过的物品也要带上，否则站点算不出「掉落估值」（只能算实收） */
+    for (const e of (g.activityHistory || [])) {
+      for (const id of Object.keys(e.items || {})) used.add(String(id).split('~')[0]);
+    }
+    if (g.activityCurrent) for (const id of Object.keys(g.activityCurrent.items || {})) used.add(String(id).split('~')[0]);
     /* 装备大全要看全部基础装备（带 _q_ / _e_ / _t 后缀的是同款变体，只留 baseId 那一条） */
     const works = ((C && C.works) || []).map(w => {
       for (const id of Object.keys(w.inputs || {})) used.add(id);
