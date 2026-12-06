@@ -124,7 +124,12 @@
       gear: snap.gear || {}, abode: snap.abode || null,
       activity: snap.activity || snap.activityCurrent || null,
       history: Array.isArray(snap.history) ? snap.history : [],
-      market, content: { items, works, terr: content.terr || snap.terr || {}, bossSets: content.bossSets || snap.bossSets || {} },
+      market, content: {
+        items, works,
+        terr: content.terr || snap.terr || {},
+        terrBand: content.terrBand || snap.terrBand || {},
+        bossSets: content.bossSets || snap.bossSets || {},
+      },
     };
   }
 
@@ -174,6 +179,8 @@
   }
 
   const ELEM_CN = { metal: '金', wood: '木', water: '水', fire: '火', earth: '土' };
+  const BAND_REALM = { 1: '炼气', 2: '炼气', 3: '筑基', 4: '筑基', 5: '金丹', 6: '金丹', 7: '元婴' };
+  const REALM_TAG = { 炼气: '', 筑基: 'good', 金丹: 'warn', 元婴: 'bad' };
   function huntTerrName(wid) {
     const tid = String(wid || '').replace(/^hunt_/, '');
     const terr = (S.snap && S.snap.content && S.snap.content.terr) || {};
@@ -631,8 +638,11 @@
     }
     const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
       const h = o.wall / 3600000;
+      const tid = o.wid.replace(/^hunt_/, '');
+      const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {};
       return {
-        name: (S.snap.content.terr && S.snap.content.terr[o.wid.replace(/^hunt_/, '')]) || o.wid.replace(/^hunt_/, ''), kills: o.kills,
+        tid, band: bands[tid] || 0, realm: BAND_REALM[bands[tid]] || '',
+        name: terr[tid] || tid, kills: o.kills,
         cultH: o.cult / h,
         realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
         goodsH: o.items / h,                     /* 掉落估值：按坊市价折算，仅供参考 */
@@ -644,17 +654,25 @@
     }).sort((a, b) => b.realH - a.realH);
     const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
     /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
-    const gains = rows.filter(r => r.netH >= 0);
-    const losses = rows.filter(r => r.netH < 0).sort((a, b) => a.netH - b.netH);
+    const realmSel2 = S.set.combatRealm || 'all';
+    const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realm === realmSel2);
+    const gains = pool.filter(r => r.netH >= 0);
+    const losses = pool.filter(r => r.netH < 0).sort((a, b) => a.netH - b.netH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
         <span class="dim">统计范围</span>
         ${Object.keys(WIN_MS).map(k => `<button class="chip ${win === k ? 'on' : ''}" data-cwin="${k}">${winLabel[k]}</button>`).join('')}
+        <span class="dim" style="margin-left:8px">怪物境界</span>
+        <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
+        ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
         <span class="sp"></span><span class="dim" style="font-size:11px">灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
       </div>
       ${gains.length ? table([
         { k: 'name', t: '区域' },
+        { k: 'band', t: '妖兽境界', render: r => r.realm
+            ? `<span class="tag ${REALM_TAG[r.realm] || ''}">${r.realm}·${r.band}档</span>`
+            : '<span class="dim">—</span>' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
         { k: 'cultH', t: '修为/时', num: true, render: r => nf(r.cultH, 1) },
         { k: 'realH', t: '灵石/时（掉落）', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
@@ -785,7 +803,7 @@
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
-      myRoots: S.set.myRoots, combatWin: S.set.combatWin });
+      myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -808,6 +826,8 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const cr = e.target.closest('[data-crealm]');
+    if (cr) { S.set.combatRealm = cr.dataset.crealm; render(); return; }
     const cw = e.target.closest('[data-cwin]');
     if (cw) { S.set.combatWin = cw.dataset.cwin; render(); return; }
     const g = e.target.closest('[data-gslot],[data-grealm],[data-gset],[data-gqual],[data-groot],[data-gele]');
@@ -927,6 +947,7 @@
     if (s.gearElem) S.set.gearElem = s.gearElem;
     if (s.myRoots) S.set.myRoots = s.myRoots;
     if (s.combatWin) S.set.combatWin = s.combatWin;
+    if (s.combatRealm) S.set.combatRealm = s.combatRealm;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
