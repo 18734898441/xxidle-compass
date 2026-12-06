@@ -128,6 +128,7 @@
         items, works,
         terr: content.terr || snap.terr || {},
         terrBand: content.terrBand || snap.terrBand || {},
+        terrElem: content.terrElem || snap.terrElem || {},
         bossSets: content.bossSets || snap.bossSets || {},
       },
     };
@@ -180,6 +181,8 @@
 
   const ELEM_CN = { metal: '金', wood: '木', water: '水', fire: '火', earth: '土' };
   const BAND_REALM = { 1: '炼气', 2: '炼气', 3: '筑基', 4: '筑基', 5: '金丹', 6: '金丹', 7: '元婴' };
+  /* 五行相克：金→木→土→水→火→金 */
+  const KEEPS = { metal: 'wood', wood: 'earth', earth: 'water', water: 'fire', fire: 'metal' };
   const REALM_TAG = { 炼气: '', 筑基: 'good', 金丹: 'warn', 元婴: 'bad' };
   function huntTerrName(wid) {
     const tid = String(wid || '').replace(/^hunt_/, '');
@@ -639,9 +642,10 @@
     const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
       const h = o.wall / 3600000;
       const tid = o.wid.replace(/^hunt_/, '');
-      const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {};
+      const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {}, elems = S.snap.content.terrElem || {};
       return {
         tid, band: bands[tid] || 0, realm: BAND_REALM[bands[tid]] || '',
+        elems: elems[tid] || [],
         name: terr[tid] || tid, kills: o.kills,
         cultH: o.cult / h,
         realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
@@ -666,13 +670,20 @@
         <span class="dim" style="margin-left:8px">怪物境界</span>
         <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
-        <span class="sp"></span><span class="dim" style="font-size:11px">灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
+        <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
       </div>
       ${gains.length ? table([
         { k: 'name', t: '区域' },
         { k: 'band', t: '妖兽境界', render: r => r.realm
             ? `<span class="tag ${REALM_TAG[r.realm] || ''}">${r.realm}·${r.band}档</span>`
             : '<span class="dim">—</span>' },
+        { k: 'elems', t: '妖兽五行', raw: r => r.elems.join(','), render: r => {
+            if (!r.elems.length) return '<span class="dim">—</span>';
+            const myRoot = (S.set.myRoots || S.snap.account.roots || {}).primary || '';
+            const counter = KEEPS[myRoot];
+            return r.elems.map(e => `<span class="tag ${e === counter ? 'good' : ''}">${ELEM_CN[e] || e}</span>`).join(' ')
+              + (counter && r.elems.includes(counter) ? ' <span class="tag good">克制</span>' : '');
+          } },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
         { k: 'cultH', t: '修为/时', num: true, render: r => nf(r.cultH, 1) },
         { k: 'realH', t: '灵石/时（掉落）', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
