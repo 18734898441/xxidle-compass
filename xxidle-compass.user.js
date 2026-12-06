@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.1
+// @version      1.8.2
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.1';
+  const SCRIPT_VER = '1.8.2';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -524,7 +524,8 @@
           name: s.name,
           stage: s.stageLabel || '',
           two: s.twoDesc || '',
-          four: s.fourAllDesc || s.fourPveDesc || '',
+          four: s.fourAllDesc || '',
+          pve: s.fourPveDesc || '',          /* 首领战专属那条，游戏里要展开才看得到 */
         };
       }
       break;
