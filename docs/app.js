@@ -369,7 +369,7 @@
     if (!S.snap) return out;
     for (const [id, it] of Object.entries(S.snap.content.items)) {
       if (!it.gear) continue;                        /* 基础型号 + 品质变体都在表里，_e_ 五行变体已在脚本侧剔除 */
-      const g = it.gear, st = g.stats || {};
+      const g = it.gear, st = g.stats || g.base || {};
       out.push({
         id, baseId: it.baseId || id, name: it.name, slot: g.slot || '', realm: g.realmId || '', stage: g.stage || 0,
         quality: it.quality || '', tier: g.tier != null ? g.tier : 0, element: g.element || '',
@@ -435,7 +435,13 @@
         <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
       </div></div>`).join('');
 
+    const noStats = all.length > 0 && all.every(r => !r.atk && !r.def && !r.hp && !r.mana && !r.acc && !r.eva);
     return `
+    ${noStats ? `<div class="card"><div class="bd" style="color:#e0b96b">
+      ⚠ 这份快照里没有装备属性 —— 脚本版本太旧（1.7.x 只带了部位/境界）。<br>
+      把脚本更新到 <b>1.8.1</b>（<a href="https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js" target="_blank">安装地址</a>），
+      刷新游戏页后到「数据」页点「清空本机数据」，再点「同步」。
+    </div></div>` : ''}
     <div class="card"><div class="bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <span class="dim">一个角色 6 个部位：</span>
       ${SLOT_ORDER.map(([k, n]) => `<span class="tag">${n} <b class="mono">${slotBases[k] ? slotBases[k].size : 0}</b></span>`).join('')}
@@ -479,6 +485,8 @@
         ${Object.entries(sets).map(([id, s]) => `<button class="chip ${setSel === id ? 'on' : ''}" data-gset="${esc(id)}">${esc(s.name)}</button>`).join('')}
         <span class="sp"></span><span class="dim">${rows.length} / ${all.length}</span>
       </div>
+      <div class="toolbar" style="border-top:1px solid var(--line)"><span class="dim" style="font-size:11px">
+        属性 = 装备自带基础值（品质倍率已计入），<b>不含洗练词条</b>；按表头可排序</span></div>
       ${table([
         { k: 'name', t: '装备', render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>` },
         { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
@@ -499,7 +507,6 @@
           } },
         { k: 'set', t: '套装', render: r => r.set ? `<span class="tag warn">${esc(sets[r.set] ? sets[r.set].name : r.set)}</span>` : '<span class="dim">—</span>' },
         { k: 'score', t: '评分', num: true, render: r => nf(r.score, 0) },
-        { k: 'price', t: '坊市价', num: true, render: r => r.price != null ? gold(r.price) : '<span class="dim">—</span>' },
       ], rows, 'gearall')}
     </div>
 
