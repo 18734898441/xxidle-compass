@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.30
+// @version      1.6.31
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.30';
+  const SCRIPT_VER = '1.6.31';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -191,6 +191,7 @@
    * 栏舍待收按客户端 Dy() 的口径算（产出生效 − 已收），跟洞府面板一致。
    * ============================================================ */
   let abodeEl = null;
+  let AB_OPEN = (() => { try { return localStorage.getItem('xl_abode_open') === '1'; } catch { return false; } })();
   const CAGE_GROW_MS = 48 * 3600000;      /* 鱼篓 48 小时长成（当季 36，取长的那个更稳） */
 
   function ensureAbodeEl() {
@@ -202,44 +203,76 @@
     abodeEl = document.createElement('div');
     abodeEl.id = '__xl_abode_hud';
     /* 挂进 .game（z-index 90）：游戏窗口(100)/遮罩(101) 会自然把它压住，不会浮在坊市上面 */
-    abodeEl.style.cssText = 'position:fixed;z-index:90;pointer-events:none;display:none;'
+    abodeEl.style.cssText = 'position:fixed;z-index:90;pointer-events:auto;cursor:pointer;user-select:none;display:none;'
       + 'font:11px/16px "Noto Serif SC","Microsoft YaHei",serif;padding:5px 9px;'
       + 'background:rgba(20,16,12,.86);border:1px solid rgba(160,132,92,.5);border-radius:2px;'
       + 'color:#f3ead8;white-space:nowrap;box-sizing:border-box;box-shadow:0 6px 20px #0007';
+    /* 点一下展开完整清单（再点收起）：只改我们自己这块的显示，不碰游戏 */
+    abodeEl.addEventListener('click', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      AB_OPEN = !AB_OPEN;
+      try { localStorage.setItem('xl_abode_open', AB_OPEN ? '1' : '0'); } catch { }
+      updateAbodeCard();
+    }, true);
     (document.querySelector('.game') || document.body).appendChild(abodeEl);
     return abodeEl;
   }
 
-  function abodeLines(g) {
+  function abodeLines(g, open) {
     const a = g && g.abode;
     if (!a) return [];
     const now = Date.now(), out = [];
+    const BARN = { coop: { grow: 4 * 3600000, every: 2 * 3600000 }, byre: { grow: 8 * 3600000, every: 4 * 3600000 } };
+
     /* 灵田 */
     const plots = (a.plots || []).filter(p => p && p.crop);
     const ripe = plots.filter(p => p.readyAt <= now).length;
-    if (ripe) out.push(['灵田', ripe + ' 块可收']);
-    else if (plots.length) {
-      const next = Math.min.apply(null, plots.map(p => p.readyAt || Infinity));
-      if (isFinite(next)) out.push(['灵田', '下次 ' + dur(next - now)]);
-    }
-    /* 栏舍：待收 = min(上限, floor((now-at-成长)/间隔)) + 喂养 − 已收 */
+    const nextRipe = plots.length ? Math.min.apply(null, plots.map(p => p.readyAt || Infinity)) : null;
+    if (open) {
+      if (plots.length) {
+        const c = plots[0];
+        out.push(['灵田', plots.length + ' 块 · ' + zhName(c.crop) + ' 第 ' + nf(c.rounds || 1) + ' 轮 · 可收 ' + ripe
+          + (ripe ? '' : ' · 最近 ' + dur((nextRipe || now) - now))]);
+      } else out.push(['灵田', '空地 ' + (a.plots || []).length + ' 块']);
+    } else if (ripe) out.push(['灵田', ripe + ' 块可收']);
+    else if (plots.length) out.push(['灵田', '下次 ' + dur((nextRipe || now) - now)]);
+
+    /* 栏舍：待收按客户端 Dy()（产出生效 − 已收），未满产的给「下一只」时间 */
     for (const k of Object.keys(BARN_CN)) {
       const arr = (a.stalls || {})[k] || [];
       if (!arr.length) continue;
-      const grow = (k === 'coop' ? 4 : 8) * 3600000, every = (k === 'coop' ? 2 : 4) * 3600000;
-      let wait = 0;
+      const r = BARN[k];
+      let wait = 0, nextAt = null;
+      const cnt = {};
       for (const x of arr) {
+        if (x.beast) cnt[zhName(x.beast)] = (cnt[zhName(x.beast)] || 0) + 1;
         if (x.at == null) continue;
         const fed = Array.isArray(x.fed) ? x.fed.length : 0;
-        const laid = Math.min(4, Math.max(0, Math.floor((now - x.at - grow) / every))) + fed;
-        wait += Math.max(0, laid - (x.taken || 0));
+        const laid = Math.min(4, Math.max(0, Math.floor((now - x.at - r.grow) / r.every))) + fed;
+        const w = Math.max(0, laid - (x.taken || 0));
+        wait += w;
+        if (!w) { const t2 = x.at + r.grow + laid * r.every; if (nextAt == null || t2 < nextAt) nextAt = t2; }
       }
-      if (wait) out.push([BARN_CN[k], wait + ' 个可收']);
+      const names = Object.keys(cnt).map(n => n + '×' + cnt[n]).join(' ') || '空栏';
+      if (open) {
+        out.push([BARN_CN[k], arr.length + ' 位 · ' + names + ' · ' + (wait ? '待收 ' + wait : '生长中')
+          + (nextAt ? ' · 下一只 ' + dur(nextAt - now) : '')]);
+      } else if (wait) out.push([BARN_CN[k], wait + ' 个可收']);
     }
+
     /* 鱼塘 */
     const cages = a.cages || [];
-    const fishReady = cages.filter(c => c && c.at && now >= c.at + CAGE_GROW_MS).length;
-    if (fishReady) out.push(['鱼塘', fishReady + ' 篓可起']);
+    if (cages.length) {
+      const done = cages.filter(c => c.at && now >= c.at + CAGE_GROW_MS).length;
+      if (open) {
+        const first = Math.min.apply(null, cages.map(c => (c.at || now) + CAGE_GROW_MS));
+        const cnt = {};
+        for (const c of cages) if (c.fish) cnt[zhName(c.fish)] = (cnt[zhName(c.fish)] || 0) + 1;
+        out.push(['鱼塘', cages.length + ' 篓 · ' + (Object.keys(cnt).map(n => n + '×' + cnt[n]).join(' ') || '空篓')
+          + (done ? ' · ' + done + ' 篓可起' : ' · 最早 ' + dur(first - now))]);
+      } else if (done) out.push(['鱼塘', done + ' 篓可起']);
+    }
+
     /* 营造 */
     const pj = a.project;
     if (pj) {
@@ -249,6 +282,15 @@
       const kind = projKind(pj);
       out.push(['营造', (PROJ_CN[kind] || '工程') + ' · ' + projTarget(pj, kind)
         + (end ? ' ' + Math.round(pct * 100) + '% · ' + (now >= end ? '已完工' : '剩 ' + dur(end - now)) : ' · 待开工')]);
+      if (open) {
+        const need = pj.items || {}, got = pj.delivered || {};
+        const mats = Object.keys(need).map(id => {
+          const have = Number(got[id] || 0), want = need[id];
+          return zhName(id) + ' ' + nf(have) + '/' + nf(want) + (have < want ? '（欠 ' + nf(want - have) + '）' : '');
+        });
+        if (mats.length) out.push(['材料', mats.join(' · ')]);
+        if (pj.stones) out.push(['灵石', gold(pj.stones)]);
+      }
     }
     return out;
   }
@@ -256,9 +298,10 @@
   function updateAbodeCard() {
     const el = ensureAbodeEl();
     if (!WORLD.on || !S.game) { el.style.display = 'none'; return; }
-    const lines = abodeLines(S.game);
+    const lines = abodeLines(S.game, AB_OPEN);
     if (!lines.length) { el.style.display = 'none'; return; }
     const html = '<b style="color:#e0b96b;letter-spacing:.5px">洞府</b>'
+      + `<span style="color:#8d8272;font-size:10px">${AB_OPEN ? ' ▾' : ' ▸'}</span>`
       + lines.map(([k, v]) => `<div><span style="color:#a89880">${esc(k)}</span> ${esc(v)}</div>`).join('');
     if (el.innerHTML !== html) el.innerHTML = html;
     el.style.display = 'block';
