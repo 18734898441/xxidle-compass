@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.8
+// @version      1.8.9
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.8';
+  const SCRIPT_VER = '1.8.9';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4783,19 +4783,23 @@
         };
       }
     }
-    const terr = {}, terrBand = {}, terrElem = {};
+    const terr = {}, terrBand = {}, terrElem = {}, terrKinds = {};
     if (C && C.terr) {
       for (const [id, v] of C.terr) {
         terr[id] = (v && v.name) || id;
         terrBand[id] = (v && v.band) || 0;
-        /* 区域里会刷哪些妖兽 → 取它们的五行，去重 */
+        /* 区域里会刷哪些妖兽 → 取它们的五行去重；人形（山贼/邪修）没有五行，单独标出来 */
         const els = [];
+        const kinds = [];
         for (const k of ((v && v.kinds) || [])) {
           const b = C.beasts && C.beasts.get(k.kind);
-          const el = b && b.element;
+          if (!b) continue;
+          const el = b.element;
           if (el && els.indexOf(el) < 0) els.push(el);
+          kinds.push([b.name || k.kind, b.family || '', el || '', Number(k.count) || 0]);
         }
         if (els.length) terrElem[id] = els;
+        if (kinds.length) terrKinds[id] = kinds;
       }
     }
     const market = {};
@@ -4822,7 +4826,7 @@
       roots: g.roots || null,
       skills: g.skills || {},
       market,
-      content: { items, works, terr, terrBand, terrElem, bossSets: (C && C.bossSets) || {} },
+      content: { items, works, terr, terrBand, terrElem, terrKinds, bossSets: (C && C.bossSets) || {} },
       tpFees: TP_FEE.events.slice(-200),
       history: (g.activityHistory || []).slice(-200),
       activity: g.activityCurrent || null,
