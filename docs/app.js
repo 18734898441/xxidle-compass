@@ -660,18 +660,27 @@
       return true;
     });
 
-    /* 先算通用掉落的全局每杀率 */
-    let gKills = 0;
-    const gUniv = {};
+    /* 通用掉落的每杀率要按「档位」分组：低档的尘封器胚（紫金/玄冥）不会掉在全档区域里，
+       混在一起算会把金丹区也算出紫金器。 */
+    const bands = S.snap.content.terrBand || {};
+    const bandOfTid = (tid) => bands[tid] || 0;
+    const gKillsByBand = {}, gUnivByBand = {};
     for (const e of scope) {
-      gKills += e.cycles || 0;
+      const band = bandOfTid(String(e.workId).replace(/^hunt_/, ''));
+      gKillsByBand[band] = (gKillsByBand[band] || 0) + (e.cycles || 0);
+      const bucket = gUnivByBand[band] || (gUnivByBand[band] = {});
       for (const [id, q] of Object.entries(e.items || {})) {
         const b = String(id).split('~')[0];
-        if (isUniv(b)) gUniv[b] = (gUniv[b] || 0) + q;
+        if (isUniv(b)) bucket[b] = (bucket[b] || 0) + q;
       }
     }
-    const gRate = {};
-    for (const [id, q] of Object.entries(gUniv)) if (gKills) gRate[id] = q / gKills;
+    const gRateByBand = {};
+    for (const [band, m] of Object.entries(gUnivByBand)) {
+      const k = gKillsByBand[band] || 0;
+      if (!k) continue;
+      const r = gRateByBand[band] = {};
+      for (const [id, q] of Object.entries(m)) r[id] = q / k;
+    }
 
     const agg = {};
     for (const e of scope) {
@@ -697,11 +706,13 @@
       }
     }
 
-    /* 再把通用掉落按「全局每杀均值 × 本区域击杀数」补进去 */
+    /* 再把通用掉落按「同档位的每杀均值 × 本区域击杀数」补进去；
+       期望数不到 0.5 个的一律不列（否则会出现「掉 0 个紫金器」这种行）。 */
     for (const o of Object.values(agg)) {
-      for (const [id, rate] of Object.entries(gRate)) {
+      const band = bandOfTid(String(o.wid).replace(/^hunt_/, ''));
+      for (const [id, rate] of Object.entries(gRateByBand[band] || {})) {
         const q = rate * o.kills;
-        if (!(q > 0)) continue;
+        if (!(q >= 0.5)) continue;
         const npc = npcPrice(id);
         const mkt = marketValue(id);
         o.itemsNpc += (npc != null ? npc : 0) * q;
