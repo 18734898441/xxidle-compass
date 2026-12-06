@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.7.2
+// @version      1.8.0
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.7.2';
+  const SCRIPT_VER = '1.8.0';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -509,6 +509,27 @@
       if (!('entrance' in f || 'camp' in f || 'band' in f || 'kinds' in f)) continue;
       for (const t of v) if (t && t.id && t.name) terr.set(t.id, t);
     }
+    /* 首领套装表：形如 {beiling:{id,name,stageLabel,twoDesc,fourAllDesc,...}}，
+       8 套，各套 2 件/4 件效果不同。按 twoDesc + name 认。 */
+    const bossSets = {};
+    for (const k of Object.keys(mod)) {
+      let v; try { v = mod[k]; } catch { continue; }
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const vals = Object.values(v).slice(0, 3);
+      if (!vals.length || !vals[0] || typeof vals[0] !== 'object') continue;
+      if (!('twoDesc' in vals[0]) || !('name' in vals[0])) continue;
+      for (const [id, s] of Object.entries(v)) {
+        if (!s || !s.name || !(s.twoDesc || s.fourAllDesc)) continue;
+        bossSets[id] = {
+          name: s.name,
+          stage: s.stageLabel || '',
+          two: s.twoDesc || '',
+          four: s.fourAllDesc || s.fourPveDesc || '',
+        };
+      }
+      break;
+    }
+
     /* 妖兽表：血量 = HUNT_BASE_HP[band] × scale.health（客户端 XO() 的算法） */
     const beasts = new Map();
     for (const k of Object.keys(mod)) {
@@ -596,7 +617,7 @@
           dur: w.durationMs || 3000, xp: w.xp || 0, kinds, rares,
         });
       }
-      return { works, byId, items, terr, beasts, names, boss, fishSpots, baits };
+      return { works, byId, items, terr, beasts, names, boss, fishSpots, baits, bossSets };
     })();
     S.contentAt = Date.now();
     return S.content;
@@ -4685,6 +4706,7 @@
        全量 4000 多条会写出近 1MB，GM 存储每分钟写一次没必要。 */
     const used = new Set();
     for (const id of Object.keys(S.market || {})) used.add(String(id).split('~')[0]);
+    /* 装备大全要看全部基础装备（带 _q_ / _e_ / _t 后缀的是同款变体，只留 baseId 那一条） */
     const works = ((C && C.works) || []).map(w => {
       for (const id of Object.keys(w.inputs || {})) used.add(id);
       for (const id of Object.keys(w.outputs || {})) used.add(id);
@@ -4697,12 +4719,25 @@
     const items = {};
     if (C && C.items) {
       for (const [id, it] of Object.entries(C.items)) {
-        if (!it || !used.has(id)) continue;
+        const isBaseGear = it && it.gear && (it.baseId || id) === id;
+        if (!it || (!used.has(id) && !isBaseGear)) continue;
         items[id] = {
           name: it.name, category: it.category || '', quality: it.quality || '',
           salePrice: it.salePrice != null ? it.salePrice : null,
           element: it.element || null,
-          gear: it.gear ? { slot: it.gear.slot || null, realmId: it.gear.realmId || null, stage: it.gear.stage || null } : null,
+          baseId: it.baseId || id,
+          gear: it.gear ? {
+            slot: it.gear.slot || null,
+            realmId: it.gear.realmId || null,
+            stage: it.gear.stage || null,
+            tier: it.gear.tier != null ? it.gear.tier : null,
+            quality: it.gear.quality != null ? it.gear.quality : null,
+            element: it.gear.element || null,
+            intervalMs: it.gear.intervalMs || null,
+            base: it.gear.base || null,
+            stats: it.gear.stats || null,
+            bossSet: it.gear.bossSet || null,
+          } : null,
         };
       }
     }
@@ -4732,7 +4767,7 @@
       roots: g.roots || null,
       skills: g.skills || {},
       market,
-      content: { items, works, terr },
+      content: { items, works, terr, bossSets: (C && C.bossSets) || {} },
       history: (g.activityHistory || []).slice(-200),
       activity: g.activityCurrent || null,
       abode: g.abode || null,
