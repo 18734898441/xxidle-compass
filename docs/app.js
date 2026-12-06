@@ -592,8 +592,13 @@
 
   function viewCombat() {
     if (!S.snap) return emptyBox();
+    const win = S.set.combatWin || '3d';
+    const WIN_MS = { all: 0, '7d': 7 * 864e5, '3d': 3 * 864e5, '24h': 864e5, '6h': 6 * 36e5 };
+    const ref = S.snap.at || Date.now();
+    const cutoff = WIN_MS[win] ? ref - WIN_MS[win] : 0;
     const agg = {};
     for (const e of S.snap.history) {
+      if (cutoff && (e.toAt || 0) < cutoff) continue;
       const wid = e && e.workId;
       if (!wid || !wid.startsWith('hunt_')) continue;
       if (wid.startsWith('hunt_b_')) continue;      /* 首领区域不算常态挂机，单列没意义 */
@@ -625,8 +630,14 @@
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
+    const winLabel = { all: '全部', '7d': '近 7 天', '3d': '近 3 天', '24h': '近 24 时', '6h': '近 6 时' };
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">常态挂机区域 · 已排除首领区 · 灵石=打怪掉落 · 物品=按坊市价估值 · 净=灵石+物品−消耗（与游戏「实收＋产物估值−消耗」同口径）</span></div>
+      <span class="dim">已排除首领区</span></div>
+      <div class="toolbar">
+        <span class="dim">统计范围</span>
+        ${Object.keys(WIN_MS).map(k => `<button class="chip ${win === k ? 'on' : ''}" data-cwin="${k}">${winLabel[k]}</button>`).join('')}
+        <span class="sp"></span><span class="dim" style="font-size:11px">灵石=打怪掉落 · 物品=坊市估值 · 净=灵石+物品−消耗</span>
+      </div>
       ${rows.length ? table([
         { k: 'name', t: '区域' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
@@ -749,7 +760,7 @@
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
-      myRoots: S.set.myRoots });
+      myRoots: S.set.myRoots, combatWin: S.set.combatWin });
   }
 
   /* ---------------- 价格口径弹窗 ---------------- */
@@ -772,6 +783,8 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const cw = e.target.closest('[data-cwin]');
+    if (cw) { S.set.combatWin = cw.dataset.cwin; render(); return; }
     const g = e.target.closest('[data-gslot],[data-grealm],[data-gset],[data-gqual],[data-groot],[data-gele]');
     if (g && g.dataset.gqual != null) { S.set.gearQual = g.dataset.gqual; render(); return; }
     if (g && g.dataset.groot != null) { S.set.gearRoot = g.dataset.groot; render(); return; }
@@ -888,6 +901,7 @@
     if (s.gearRoot) S.set.gearRoot = s.gearRoot;
     if (s.gearElem) S.set.gearElem = s.gearElem;
     if (s.myRoots) S.set.myRoots = s.myRoots;
+    if (s.combatWin) S.set.combatWin = s.combatWin;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
