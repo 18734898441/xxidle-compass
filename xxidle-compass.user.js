@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.7.0
+// @version      1.7.1
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.7.0';
+  const SCRIPT_VER = '1.7.1';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4669,10 +4669,23 @@
     const g = S.game;
     if (!g) return null;
     const C = S.content;
+    /* 只带「用得到的物品」：坊市里出现的、以及配方输入输出里的，
+       全量 4000 多条会写出近 1MB，GM 存储每分钟写一次没必要。 */
+    const used = new Set();
+    for (const id of Object.keys(S.market || {})) used.add(String(id).split('~')[0]);
+    const works = ((C && C.works) || []).map(w => {
+      for (const id of Object.keys(w.inputs || {})) used.add(id);
+      for (const id of Object.keys(w.outputs || {})) used.add(id);
+      return {
+        id: w.id, name: w.name, skill: w.skill, kind: w.kind || 'gathering',
+        level: w.level, durationMs: w.durationMs, xp: w.xp,
+        inputs: w.inputs || {}, outputs: w.outputs || {},
+      };
+    });
     const items = {};
     if (C && C.items) {
       for (const [id, it] of Object.entries(C.items)) {
-        if (!it) continue;
+        if (!it || !used.has(id)) continue;
         items[id] = {
           name: it.name, category: it.category || '', quality: it.quality || '',
           salePrice: it.salePrice != null ? it.salePrice : null,
@@ -4681,11 +4694,6 @@
         };
       }
     }
-    const works = ((C && C.works) || []).map(w => ({
-      id: w.id, name: w.name, skill: w.skill, kind: w.kind || 'gathering',
-      level: w.level, durationMs: w.durationMs, xp: w.xp,
-      inputs: w.inputs || {}, outputs: w.outputs || {},
-    }));
     const terr = {};
     if (C && C.terr) for (const [id, v] of C.terr) terr[id] = (v && v.name) || id;
     const market = {};
