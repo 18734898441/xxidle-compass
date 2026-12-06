@@ -423,7 +423,7 @@
     <div class="card"><div class="bd" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <span class="dim">一个角色 6 个部位：</span>
       ${SLOT_ORDER.map(([k, n]) => `<span class="tag">${n} <b class="mono">${slotCount[k] || 0}</b></span>`).join('')}
-      <span class="dim" style="margin-left:auto">共 ${all.length} 件基础装备 · 变体按品质/五行/强化另计</span>
+      <span class="dim" style="margin-left:auto">共 ${all.length} 件基础型号 · 同款的罕见/稀有/史诗/传说、五行变体与 +N 强化在游戏内按倍率叠加</span>
     </div></div>
 
     <div class="card">
@@ -455,7 +455,7 @@
         { k: 'mana', t: '灵力', num: true, render: r => r.mana || '<span class="dim">—</span>' },
         { k: 'acc', t: '命中', num: true, render: r => r.acc || '<span class="dim">—</span>' },
         { k: 'eva', t: '闪避', num: true, render: r => r.eva || '<span class="dim">—</span>' },
-        { k: 'interval', t: '攻速', num: true, render: r => r.interval ? (r.interval / 1000).toFixed(1) + '秒' : '<span class="dim">—</span>' },
+        { k: 'interval', t: '间隔', num: true, render: r => r.interval ? (r.interval / 1000).toFixed(1) + '秒' : '<span class="dim">—</span>' },
         { k: 'element', t: '五行', render: r => r.element ? esc(ELEM_CN[r.element] || r.element) : '<span class="dim">—</span>' },
         { k: 'set', t: '套装', render: r => r.set ? `<span class="tag warn">${esc(sets[r.set] ? sets[r.set].name : r.set)}</span>` : '<span class="dim">—</span>' },
         { k: 'score', t: '评分', num: true, render: r => nf(r.score, 0) },
