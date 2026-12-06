@@ -902,7 +902,15 @@
             <td class="num dim">${gold(x.npcH)}</td>
           </tr>`).join('')}
         </tbody></table>
-        <div class="dim" style="margin-top:8px;font-size:11px">坊市单价 = 近 7 日成交中位（≥3 笔）扣 3% 税，否则买一价扣税；没有报价显示「无成交」，按 NPC 计。</div>
+        <div class="dim" style="margin-top:8px;font-size:11px;line-height:1.9">
+          <b>总数</b>：这段统计里一共掉了几个 ·
+          <b>每杀</b>：总数 ÷ 击杀数，即平均一只怪掉几个（1.34 = 基本每只都掉） ·
+          <b>坊市单价</b>：近 7 日成交中位（≥3 笔）扣 3% 税，没有就取买一价扣税，再没有显示「无成交」按 NPC 算 ·
+          <b>坊市贡献/时</b>：这件物品每小时带来多少灵石，后面的 % 是它占本区域物品收入的比例 ·
+          <b>NPC 单价</b>：商人回收价（卖不掉时的保底） ·
+          <b>NPC 贡献/时</b>：全按商人价卖能有多少。
+        </div>
+        ${row.hours < 0.5 ? `<div style="margin-top:6px;font-size:11px;color:#e0b96b">⚠ 样本只有 ${dur(row.hours * 3600000)}，单件稀有掉落就能把「贡献/时」顶得很高（${nf(row.kills)} 杀里出 1~3 个都会失真），建议把统计范围切到「近 3 天」再看。</div>` : ''}
       </div>
       <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
     </div>`;
