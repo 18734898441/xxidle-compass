@@ -150,16 +150,19 @@
   }
 
   /* ---------------- 表格 ---------------- */
-  function table(cols, rows, id) {
-    const st = S.set.sort[id] || { by: cols[0].k, dir: -1 };
+  function table(cols, rows, id, defSort) {
+    const st = S.set.sort[id] || defSort || { by: cols[0].k, dir: -1 };
     const col = cols.find(c => c.k === st.by) || cols[0];
     const sorted = [...rows].sort((a, b) => {
       const av = col.raw ? col.raw(a) : a[col.k];
       const bv = col.raw ? col.raw(b) : b[col.k];
       if (av == null) return 1;
       if (bv == null) return -1;
-      if (typeof av === 'number' && typeof bv === 'number') return (av - bv) * st.dir;
-      return String(av).localeCompare(String(bv), 'zh-CN') * st.dir;
+      let c = 0;
+      if (typeof av === 'number' && typeof bv === 'number') c = av - bv;
+      else c = String(av).localeCompare(String(bv), 'zh-CN');
+      if (c === 0) c = String(a.name || '').localeCompare(String(b.name || ''), 'zh-CN');
+      return c * st.dir;
     });
     const head = cols.map(c => `<th class="${c.num ? 'num' : ''}" data-t="${id}" data-k="${c.k}">${c.t}${st.by === c.k ? `<span class="ar">${st.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('');
     const body = sorted.slice(0, 600).map(r => '<tr>' + cols.map(c => {
@@ -515,7 +518,8 @@
       ${table([
         { k: 'name', t: '装备', render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>` },
         { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
-        { k: 'quality', t: '品质', render: r => esc(QCN[r.quality] || r.quality || '—') },
+        { k: 'quality', t: '品质', raw: r => QUALITY_ORDER.indexOf(r.quality),
+          render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(QCN[r.quality] || r.quality || '—')}</span>` },
         { k: 'realm', t: '境界', render: r => `${esc(REALM_CN[r.realm] || r.realm)} ${r.stage || ''}` },
         { k: 'atk', t: '攻击', num: true, render: r => r.atk ? nf(r.atk, 2) : '<span class="dim">—</span>' },
         { k: 'def', t: '防御', num: true, render: r => r.def ? nf(r.def, 2) : '<span class="dim">—</span>' },
@@ -532,7 +536,7 @@
           } },
         { k: 'set', t: '套装', render: r => r.set ? `<span class="tag warn">${esc(sets[r.set] ? sets[r.set].name : r.set)}</span>` : '<span class="dim">—</span>' },
         { k: 'score', t: '评分', num: true, render: r => nf(r.score, 0) },
-      ], rows, 'gearall')}
+      ], rows, 'gearall', { by: 'quality', dir: -1 })}
     </div>
 
     <div class="card"><div class="hd"><b>按我当前境界（${esc(REALM_CN[myRealm] || myRealm || '未知')}）每部位前三</b>
