@@ -599,11 +599,17 @@
       if (wid.startsWith('hunt_b_')) continue;      /* 首领区域不算常态挂机，单列没意义 */
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
       if (wall < 60000) continue;
-      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0 });
+      const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0, cost: 0, fees: 0 });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
+      o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
         const p = priceOf(id);
         if (p != null) o.items += p * q;
+      }
+      /* 消耗：吃掉的丹药/补给，按商人回收价折（和游戏「消耗商人估值」同口径） */
+      for (const [id, q] of Object.entries(e.consumed || {})) {
+        const npc = npcPrice(id);
+        if (npc != null) o.cost += npc * q;
       }
     }
     const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
@@ -614,11 +620,13 @@
         realH: o.stones / h,                     /* 实收灵石：台账里真正到账的 */
         goodsH: o.items / h,                     /* 掉落估值：按坊市价折算，仅供参考 */
         perKill: o.kills ? o.stones / o.kills : 0,
+        costH: (o.cost + o.fees) / h,
+        netH: (o.stones + o.items - o.cost - o.fees) / h,
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">常态挂机区域 · 已排除首领区 · 灵石 = 打怪实际掉落（台账），物品 = 按坊市价折算的估值</span></div>
+      <span class="dim">常态挂机区域 · 已排除首领区 · 灵石=打怪掉落 · 物品=按坊市价估值 · 净=灵石+物品−消耗（与游戏「实收＋产物估值−消耗」同口径）</span></div>
       ${rows.length ? table([
         { k: 'name', t: '区域' },
         { k: 'killsH', t: '击杀/时', num: true, render: r => nf(r.killsH, 0) },
@@ -626,6 +634,8 @@
         { k: 'realH', t: '灵石/时（掉落）', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
         { k: 'perKill', t: '灵石/杀', num: true, render: r => nf(r.perKill, 1) },
         { k: 'goodsH', t: '物品估值/时', num: true, render: r => `<span class="dim">${gold(r.goodsH)}</span>` },
+        { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
+        { k: 'netH', t: '净收益/时', num: true, render: r => `<span class="${r.netH >= 0 ? 'up' : 'down'}">${gold(r.netH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
       ], rows, 'combat') : '<div class="bd dim">快照里没有狩猎台账</div>'}
     </div>`;
