@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.31
+// @version      1.6.32
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.31';
+  const SCRIPT_VER = '1.6.32';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -1334,6 +1334,9 @@
   /* ---------- 渲染 ---------- */
   function render(force) {
     if (!UI.body) return;
+    /* 正在搜索框里打字时别整块重绘，否则每 2 秒光标就被抢走 */
+    const active = UI.shadow && UI.shadow.activeElement;
+    if (!force && active && active.tagName === 'INPUT') return;
     const sub = UI.shadow.querySelector('[data-k=sub]');
     const g = S.game;
     if (sub) sub.textContent = g ? ((S.selfName || '道友') + ' · ' + (REALM_NAME[(g.realm || {}).id] || '') + (g.realm ? (STAGE_CN[g.realm.stage - 1] || g.realm.stage) + '层' : '')) : '等待连接…';
@@ -2064,7 +2067,8 @@
 
   /** itemId 的品质：物品表自带 quality 最准（同 id 的 _q_ 变体与基础 id 都带），其次看后缀 */
   function qualityOf(itemId) {
-    const it = S.content && S.content.items[itemId];
+    const base = String(itemId).split('~')[0];
+    const it = (S.content && S.content.items[base]) || (S.content && S.content.items[itemId]);
     if (it && it.quality && Q_MAP[it.quality]) return it.quality;
     const m = String(itemId).match(/_q_(ordinary|uncommon|rare|epic|legendary)$/);
     return m ? m[1] : 'ordinary';
@@ -2075,7 +2079,9 @@
   }
   /** 带品质色的物品名（用于表格） */
   function itemCell(itemId) {
-    return `<span style="color:${qColor(itemId)}">${esc((S.content && S.content.items[itemId] && S.content.items[itemId].name) || zhName(itemId))}</span>`;
+    const base = String(itemId).split('~')[0];
+    const it = (S.content && S.content.items[base]) || (S.content && S.content.items[itemId]);
+    return `<span style="color:${qColor(base)}">${esc((it && it.name) || zhName(base))}</span>`;
   }
 
   /* 首领特殊掉落判定：按基础 id 归类，品质变体(_q_xxx)自动归到同一个基础物品 */
@@ -2087,7 +2093,7 @@
   }
 
   /* 坊市筛选：默认全选，记在 localStorage */
-  const MKT = { q: new Set(BUCKETS.map(q => q.id)), boss: false, sort: {} };
+  const MKT = { q: new Set(BUCKETS.map(q => q.id)), boss: false, sort: {}, cat: 'all', qtext: '' };
   /* 钓鱼页排序口径（收益 or 天时专属）。钓场/只看能钓那套筛选随鱼种总表一起撤掉了 */
   const FSH = { order: 'ev', open: false };
   try {
@@ -2102,6 +2108,8 @@
     }
   } catch { }
   try { MKT.boss = localStorage.getItem('xl_mkt_boss') === '1'; } catch { }
+  try { MKT.cat = localStorage.getItem('xl_mkt_cat') || 'all'; } catch { }
+  try { MKT.qtext = localStorage.getItem('xl_mkt_qtext') || ''; } catch { }
   try {
     const s = JSON.parse(localStorage.getItem('xl_mkt_sort') || 'null');
     if (s && typeof s === 'object') {
@@ -2116,6 +2124,8 @@
       localStorage.setItem('xl_mkt_q', JSON.stringify([...MKT.q]));
       localStorage.setItem('xl_mkt_boss', MKT.boss ? '1' : '0');
       localStorage.setItem('xl_mkt_sort', JSON.stringify(MKT.sort));
+      localStorage.setItem('xl_mkt_cat', MKT.cat || 'all');
+      localStorage.setItem('xl_mkt_qtext', MKT.qtext || '');
     } catch { }
   }
 
@@ -2265,13 +2275,44 @@
     const bucketOf = (e) => (isBossId(e.r.itemId) ? 'boss' : e.q);
     const qCount = {};
     for (const e of enrich) { const b = bucketOf(e); qCount[b] = (qCount[b] || 0) + 1; }
-    const shown = enrich.filter(e => MKT.q.has(bucketOf(e)));
+    /* 品类：直接取内容表的 category（材料 / 丹药 / 装备 / 符箓 / 种子 / 鱼类…），
+       不写死清单，游戏加新分类会自动长出来。按条目数排序，只列前 10 类。 */
+    const catOf = (id) => {
+      const C = S.content, s = String(id), base = s.split('~')[0];
+      const it = C && C.items && (C.items[s] || C.items[base]);
+      if (it && it.category) return it.category;
+      /* 坊市里大量是「装备实例」：bronze_axe~d1、xxx_q_rare~d80 这种带实例后缀的，
+         内容表里只有基础 id，剥离后仍认不出就按装备归类。 */
+      if (s.includes('~') || /^(unid_gear|gear_|sword_)/.test(base)) return '装备';
+      return '其他';
+    };
+    const catCount = {};
+    for (const e of enrich) { const c = catOf(e.r.itemId); catCount[c] = (catCount[c] || 0) + 1; }
+    const catList = Object.keys(catCount).sort((a, b) => catCount[b] - catCount[a]).slice(0, 10);
+    const qtext = (MKT.qtext || '').trim();
+    const shown = enrich.filter(e => {
+      if (!MKT.q.has(bucketOf(e))) return false;
+      if (MKT.cat !== 'all' && catOf(e.r.itemId) !== MKT.cat) return false;
+      if (qtext) {
+        const nm = nameKey(String(e.r.itemId).split('~')[0]) || '';
+        if (!nm.includes(qtext) && !String(e.r.itemId).toLowerCase().includes(qtext.toLowerCase())) return false;
+      }
+      return true;
+    });
     const qbar = `<div class="qbar">
       <button data-act="q" data-q="all" class="${MKT.q.size === BUCKETS.length ? 'on' : ''}">全部 <i>${enrich.length}</i></button>
       ${BUCKETS.map(q => {
         const on = MKT.q.has(q.id);
         return `<button data-act="q" data-q="${q.id}" class="${on ? 'on' : 'off'}${q.id === 'boss' ? ' bosscat' : ''}" style="color:${q.color};border-color:${on ? q.color : '#2b3648'}">${q.name} <i>${qCount[q.id] || 0}</i></button>`;
       }).join('')}
+    </div>
+    <div class="qbar" style="margin:-2px 0 8px">
+      <input data-k="mq" value="${esc(MKT.qtext || '')}" placeholder="搜物品名 / id…"
+        style="flex:1;min-width:96px;background:#151a24;border:1px solid #2b3648;border-radius:6px;
+        color:#dfe6f2;font-size:11.5px;padding:2px 7px;outline:none">
+      <button data-act="cat" data-c="all" class="${MKT.cat === 'all' ? 'on' : 'off'}">全部类 <i>${enrich.length}</i></button>
+      ${catList.map(c => `<button data-act="cat" data-c="${esc(c)}"
+        class="${MKT.cat === c ? 'on' : 'off'}">${esc(c)} <i>${catCount[c]}</i></button>`).join('')}
     </div>`;
 
     /* A. 溢价榜：默认按「价格 × 成交活跃度 × 承接量」综合分（避免一件天价孤例霸榜），
@@ -4417,6 +4458,20 @@
 
   /* 面板内按钮事件（挂在 shadow root 上，避免影响页面） */
   function bindActions() {
+    /* 搜索框：输入即筛，重绘后把光标放回原处（不然每敲一个字就丢焦点） */
+    UI.shadow.addEventListener('input', (e) => {
+      const el = e.target;
+      if (!el || !el.getAttribute || el.getAttribute('data-k') !== 'mq') return;
+      MKT.qtext = el.value;
+      saveMktFilter();
+      const pos = el.selectionStart;
+      render(true);
+      const again = UI.shadow.querySelector('[data-k=mq]');
+      if (again) {
+        again.focus();
+        try { again.setSelectionRange(pos, pos); } catch { }
+      }
+    });
     UI.shadow.addEventListener('click', (e) => {
       const raw = e.target;
       if (!raw || !raw.getAttribute) return;
@@ -4457,6 +4512,11 @@
             MKT.q.add(q);
           }
         }
+        saveMktFilter(); render(false);
+      } else if (act === 'cat') {
+        const c = t.getAttribute('data-c');
+        if (!c) return;
+        MKT.cat = c;
         saveMktFilter(); render(false);
       } else if (act === 'boss') {
         /* 来源筛选：只看首领特殊掉落（与品质筛选互不影响） */
