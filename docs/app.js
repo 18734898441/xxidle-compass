@@ -593,17 +593,29 @@
   function viewCombat() {
     if (!S.snap) return emptyBox();
     const win = S.set.combatWin || '3d';
-    const WIN_MS = { all: 0, '7d': 7 * 864e5, '3d': 3 * 864e5, '24h': 864e5, '6h': 6 * 36e5 };
+    /* 'last' = 每个区域只取「最近一段」，哪怕只有 1 分钟也照算（游戏收获记录就是按段给的） */
+    const WIN_MS = { last: 0, all: 0, '7d': 7 * 864e5, '3d': 3 * 864e5, '24h': 864e5, '6h': 6 * 36e5, '1h': 36e5 };
     const ref = S.snap.at || Date.now();
     const cutoff = WIN_MS[win] ? ref - WIN_MS[win] : 0;
+    const lastSeg = new Map();
+    if (win === 'last') {
+      for (const e of S.snap.history) {
+        if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) continue;
+        if ((e.toAt || 0) - (e.fromAt || 0) <= 0) continue;
+        const cur = lastSeg.get(e.workId);
+        if (!cur || (e.toAt || 0) > (cur.toAt || 0)) lastSeg.set(e.workId, e);
+      }
+    }
     const agg = {};
     for (const e of S.snap.history) {
       if (cutoff && (e.toAt || 0) < cutoff) continue;
+      if (win === 'last' && lastSeg.get(e.workId) !== e) continue;
       const wid = e && e.workId;
       if (!wid || !wid.startsWith('hunt_')) continue;
       if (wid.startsWith('hunt_b_')) continue;      /* 首领区域不算常态挂机，单列没意义 */
       const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
-      if (wall < 60000) continue;
+      /* 聚合模式忽略 <1 分钟的碎片段；「最近一段」模式不卡长度，1 分钟也照算 */
+      if (wall < 60000 && win !== 'last') continue;
       const o = agg[wid] || (agg[wid] = { wid, wall: 0, kills: 0, cult: 0, stones: 0, items: 0, cost: 0, fees: 0 });
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
@@ -630,7 +642,7 @@
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
-    const winLabel = { all: '全部', '7d': '近 7 天', '3d': '近 3 天', '24h': '近 24 时', '6h': '近 6 时' };
+    const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
