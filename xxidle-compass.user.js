@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.34
+// @version      1.6.35
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.34';
+  const SCRIPT_VER = '1.6.35';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -190,251 +190,6 @@
    * 这里只写「现在能收什么 / 还差多久」，点不点得动不管，纯提示。
    * 栏舍待收按客户端 Dy() 的口径算（产出生效 − 已收），跟洞府面板一致。
    * ============================================================ */
-  /* ============================================================
-   * 1d. 坊市搜索助手（游戏窗口内，模拟输入定位物品）
-   *
-   * 游戏自己的搜索只能一个词、按名字子串匹配，品类一多就得翻。
-   * 这里提供一个多关键词搜索（空格分隔、全部命中）的结果列表，点一下就
-   * 把物品名写进游戏搜索框（用 React 认的 native setter + input 事件），
-   * 剩下的由游戏自己过滤——我们只替你把名字填对。
-   *
-   * 用户 2026-12-06 明确允许「模拟交互」（此前只读原则的例外）。
-   * ============================================================ */
-  let mhEl = null, mhRes = null, GEAR_AFF_OPEN = false;
-
-  function ensureMktHelper() {
-    if (mhEl && mhEl.isConnected) return mhEl;
-    mhEl = document.createElement('div');
-    mhEl.id = '__xl_mkt_helper';
-    mhEl.style.cssText = 'position:fixed;z-index:2147482800;right:18px;top:150px;width:230px;display:none;'
-      + 'font:11.5px/1.5 "Noto Serif SC","Microsoft YaHei",serif;color:#f3ead8;'
-      + 'background:rgba(20,16,12,.94);border:1px solid rgba(160,132,92,.55);border-radius:3px;'
-      + 'box-shadow:0 8px 24px #000a;padding:7px 8px;box-sizing:border-box';
-    mhEl.innerHTML = '<div style="color:#e0b96b;font-weight:600;margin-bottom:5px">坊市搜索助手'
-      + '<span style="color:#8d8272;font-weight:400;font-size:10.5px"> 多词命中后点结果</span></div>'
-      + '<input id="__xl_mkt_q" placeholder="如：传说 拂尘" '
-      + 'style="width:100%;box-sizing:border-box;background:#151a24;border:1px solid #2b3648;border-radius:4px;'
-      + 'color:#f3ead8;font-size:11.5px;padding:3px 6px;outline:none">'
-      + '<div id="__xl_mkt_res" style="margin-top:5px;max-height:190px;overflow:auto"></div>';
-    document.body.appendChild(mhEl);
-    mhRes = mhEl.querySelector('#__xl_mkt_res');
-    const q = mhEl.querySelector('#__xl_mkt_q');
-    q.addEventListener('input', () => renderMktHelper());
-    q.addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
-      const first = mhRes.querySelector('[data-goto]');
-      if (first) first.click();
-    });
-    mhEl.addEventListener('mousedown', (e) => e.stopPropagation());
-    mhEl.addEventListener('click', (e) => {
-      const gq = e.target.closest('[data-gq]');
-      if (gq) {
-        e.stopPropagation();
-        const kind = gq.getAttribute('data-gq'), v = gq.getAttribute('data-v');
-        if (kind === 'slot') clickGameButton(v);
-        else if (kind === 'byaff') {
-          GEAR_AFF_OPEN = !GEAR_AFF_OPEN;
-        } else {
-          const want = kind === 'quality' ? '全部品质' : kind === 'tier' ? '全部品阶' : '全部五行';
-          const findSel = () => [...document.querySelectorAll('select')]
-            .find(s => [...s.options].some(o => o.text.includes(want))) || null;
-          const apply = () => { const sel = findSel(); if (sel) setGameSelect(sel, v); };
-          if (findSel()) apply();
-          else {
-            /* 品阶/品质/五行藏在「更多筛选」里，先展开再选 */
-            clickGameButton('更多筛选') || clickGameButton('筛选');
-            setTimeout(apply, 350);
-          }
-        }
-        setTimeout(() => renderMktHelper(), 400);
-        return;
-      }
-      const foc = e.target.closest('[data-focus]');
-      if (foc) {
-        e.stopPropagation();
-        const name = foc.getAttribute('data-focus');
-        const hit = gearRows().find(r => r.name === name);
-        if (hit && hit.node) {
-          hit.node.scrollIntoView({ block: 'center', behavior: 'smooth' });
-          const old = hit.node.style.outline;
-          hit.node.style.outline = '2px solid #d4b06a';
-          setTimeout(() => { try { hit.node.style.outline = old; } catch { } }, 1600);
-        }
-        return;
-      }
-      const row = e.target.closest('[data-goto]');
-      if (!row) return;
-      e.stopPropagation();
-      const name = row.getAttribute('data-goto');
-      if (setGameSearch(name)) {
-        row.style.background = '#3b2f19';
-        setTimeout(() => { try { row.style.background = ''; } catch { } }, 400);
-      }
-    });
-    return mhEl;
-  }
-
-  /** 把文字写进游戏的坊市搜索框：React 只认 native setter + input 事件 */
-  function setGameSearch(text) {
-    const inp = document.querySelector('input[placeholder*="搜索坊市物品"]');
-    if (!inp) return false;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-    try { setter.call(inp, text); } catch { inp.value = text; }
-    inp.dispatchEvent(new Event('input', { bubbles: true }));
-    return true;
-  }
-
-  function mktMatches(qtext) {
-    const toks = String(qtext || '').toLowerCase().split(/\s+/).filter(Boolean);
-    if (!toks.length) return [];
-    const out = [];
-    const seen = new Set();
-    for (const r of Object.values(S.market || {})) {
-      if (!r || !r.itemId) continue;
-      const base = String(r.itemId).split('~')[0];
-      if (seen.has(base)) continue;                 /* 实例只留一条，免得一堆同名 */
-      const nm = (S.content && S.content.items[base] && S.content.items[base].name) || zhName(base);
-      const hay = (nm + ' ' + r.itemId).toLowerCase();
-      if (!toks.every(t => hay.includes(t))) continue;
-      seen.add(base);
-      const bid = r.bid && r.bid.unitPrice ? r.bid.unitPrice : null;
-      const ask = r.ask && r.ask.unitPrice ? r.ask.unitPrice : null;
-      out.push({ base, nm, bid, ask, trades: (r.recent && r.recent.trades) || 0 });
-    }
-    /* 有买盘的排前面，其次看成交活跃度 */
-    return out.sort((a, b) => (b.bid ? 1 : 0) - (a.bid ? 1 : 0) || b.trades - a.trades || (b.ask || 0) - (a.ask || 0)).slice(0, 12);
-  }
-
-  /* ---------- 装备阁助手：把游戏埋在「更多筛选」里的条件一键暴露 ---------- */
-  const GEAR_QUICK = {
-    slot: ['全部部位', '法器', '头冠', '护甲', '护腿', '鞋履', '饰品'],
-    quality: ['全部品质', '普通', '罕见', '稀有', '史诗', '传说'],
-    tier: ['全部品阶', '青铜', '黑铁', '玄铁', '紫金', '庚金'],
-    element: ['全部五行', '金', '木', '水', '火', '土'],
-  };
-
-  function gearRoot() { return document.querySelector('.exchange-workspace'); }
-
-  /** 驱动游戏的下拉：React 受控 select 用 native setter + change 事件 */
-  function setGameSelect(sel, text) {
-    if (!sel) return false;
-    const opt = [...sel.options].find(o => o.text.trim() === text || o.text.trim().startsWith(text));
-    if (!opt) return false;
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
-    try { setter.call(sel, opt.value); } catch { sel.value = opt.value; }
-    sel.dispatchEvent(new Event('change', { bubbles: true }));
-    return true;
-  }
-  /** 驱动游戏的按钮（部位条 / 品质快捷） */
-  function clickGameButton(text, scope) {
-    const root = scope || gearRoot() || document;
-    const btn = [...root.querySelectorAll('button')].find(b => (b.textContent || '').trim().replace(/\s+/g, '') === text.replace(/\s+/g, ''));
-    if (!btn) return false;
-    btn.click();
-    return true;
-  }
-  /** 当前装备阁列表里每一行的「对你 +X%」（从渲染文本里读，纯只读） */
-  function gearRows() {
-    const root = gearRoot();
-    if (!root) return [];
-    const out = [];
-    for (const row of root.querySelectorAll('button.gp-row')) {
-      const t = (row.innerText || '').replace(/\s+/g, ' ').trim();
-      if (!/评分\s*\d+/.test(t)) continue;
-      const sm = t.match(/评分\s*(\d+)/);
-      const em = t.match(/([金木水火土])\s*·\s*对你\s*([+±-]?\s*\d+)%/);
-      const pm = t.match(/(\d[\d,]*)\s*剩/);
-      const main = row.querySelector('.gp-row-main');
-      const name = ((main ? main.innerText : t).split('\n')[0] || '').trim() || t.split(' ')[0];
-      const tier = (t.match(/\bT([1-5])\b/g) || []).length;
-      out.push({
-        name, score: sm ? +sm[1] : 0,
-        el: em ? em[1] : '', aff: em ? (parseFloat(em[2].replace(/\s+/g, '')) || 0) : null,
-        price: pm ? +pm[1].replace(/,/g, '') : null,
-        tierCount: tier, node: row,
-      });
-    }
-    return out;
-  }
-
-  function renderGearQuickHtml() {
-    try { return renderGearQuick(); } catch { return ''; }
-  }
-
-  function renderGearQuick() {
-    const root = gearRoot();
-    if (!root) return null;
-    const selects = [...root.querySelectorAll('select')];
-    const row = (label, opts, kind, sel) => '<div style="display:flex;flex-wrap:wrap;gap:3px;align-items:center;margin-top:3px">'
-      + `<span style="color:#8d8272;font-size:10.5px;width:26px;flex:none">${label}</span>`
-      + opts.map((o, i) => {
-        const on = sel && sel.selectedOptions && sel.selectedOptions[0] && sel.selectedOptions[0].text.trim().startsWith(o);
-        return `<button data-gq="${kind}" data-v="${esc(o)}" style="all:unset;cursor:pointer;padding:0 5px;border-radius:3px;
-          font-size:10.5px;line-height:16px;color:${on ? '#f3ead8' : '#8d8272'};
-          background:${on ? '#3b2f19' : '#1b1e24'};border:1px solid ${on ? '#d4b06a' : '#2a2519'}">${esc(o)}</button>`;
-      }).join('') + '</div>';
-    /* 找到游戏的下拉：顺序是 排序 / 品阶 / 品质 / 五行 / 词条 / 特效 */
-    const pick = (kw) => selects.find(s => [...s.options].some(o => o.text.includes(kw))) || null;
-    return `<div style="margin-top:6px;border-top:1px dashed #2a2519;padding-top:5px">
-      <div style="color:#cbb994;font-size:11px">装备阁快捷筛选</div>
-      ${row('部位', GEAR_QUICK.slot, 'slot', null)}
-      ${row('品质', GEAR_QUICK.quality, 'quality', pick('全部品质') || selects[2])}
-      ${row('品阶', GEAR_QUICK.tier, 'tier', pick('全部品阶') || selects[1])}
-      ${row('五行', GEAR_QUICK.element, 'element', pick('全部五行') || selects[3])}
-      <div style="margin-top:5px"><button data-gq="byaff" style="all:unset;cursor:pointer;padding:2px 8px;border-radius:4px;
-        font-size:11px;color:#f0d999;background:#2d2418;border:1px solid #5a4726">按灵根适配排序</button>
-        <span style="color:#6b7889;font-size:10px">游戏没有这个排序</span></div>
-      <div id="__xl_gear_aff" style="margin-top:4px"></div>
-    </div>`;
-  }
-
-  function renderMktHelper() {
-    if (!mhEl || mhEl.style.display === 'none' || !mhRes) return;
-    const q = mhEl.querySelector('#__xl_mkt_q').value;
-    const quick = renderGearQuickHtml();
-    let body = quick || '';
-    if (!q.trim()) {
-      body += '<div style="color:#8d8272;font-size:10.5px">输入关键词，空格分隔可多词</div>';
-    } else {
-      const rows = mktMatches(q);
-      body += rows.length
-        ? rows.map(r => `<div data-goto="${esc(r.nm)}"
-            style="display:flex;gap:6px;align-items:baseline;padding:2px 3px;border-radius:3px;cursor:pointer"
-            onmouseover="this.style.background='#1b2330'" onmouseout="this.style.background=''">
-            <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.nm)}</span>
-            <span style="color:${r.bid ? '#7fd6a5' : '#5d5647'};flex:none">${r.bid ? gold(r.bid) : '—'}</span>
-            <span style="color:${r.ask ? '#e0b96b' : '#5d5647'};flex:none">${r.ask ? gold(r.ask) : '—'}</span>
-          </div>`).join('')
-          + '<div style="color:#6b7889;font-size:10px;margin-top:3px">绿=买一 金=卖一 · 点名字直接填进游戏搜索框</div>'
-        : '<div style="color:#8d8272;font-size:10.5px">没有匹配的物品</div>';
-    }
-    mhRes.innerHTML = body;
-    /* 装备阁的「按适配排序」结果已经在 quick 里，刷新一次 */
-    const affBox = mhRes.querySelector('#__xl_gear_aff');
-    if (affBox && GEAR_AFF_OPEN) renderGearAffList(affBox);
-  }
-
-  function renderGearAffList(box) {
-    const list = gearRows().filter(r => r.aff != null).sort((a, b) => b.aff - a.aff).slice(0, 10);
-    box.innerHTML = list.length
-      ? list.map(r => `<div data-focus="${esc(r.name)}"
-          style="display:flex;gap:6px;align-items:baseline;padding:2px 3px;border-radius:3px;cursor:pointer"
-          onmouseover="this.style.background='#1b2330'" onmouseout="this.style.background=''">
-          <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)}</span>
-          <span style="color:${r.aff > 0 ? '#7fd6a5' : '#8d8272'};flex:none">${esc(r.el)} ${r.aff > 0 ? '+' : ''}${r.aff}%</span>
-          <span style="color:#e0b96b;flex:none">${r.price ? gold(r.price) : '—'}</span>
-        </div>`).join('')
-      : '<div style="color:#8d8272;font-size:10.5px">当前列表里没读到适配信息</div>';
-  }
-
-  function updateMktHelper() {
-    const inp = document.querySelector('input[placeholder*="搜索坊市物品"]');
-    const el = ensureMktHelper();
-    if (!inp || !WORLD.on) { el.style.display = 'none'; return; }
-    el.style.display = 'block';
-    renderMktHelper();
-  }
-
   let abodeEl = null;
   let AB_OPEN = (() => { try { return localStorage.getItem('xl_abode_open') === '1'; } catch { return false; } })();
   const CAGE_GROW_MS = 48 * 3600000;      /* 鱼篓 48 小时长成（当季 36，取长的那个更稳） */
@@ -4845,8 +4600,6 @@
     setInterval(updateActCard, 1000);
     updateAbodeCard();                   /* 右上角洞府浮标：有收获 / 在营造时才出现 */
     setInterval(updateAbodeCard, 1000);
-    updateMktHelper();                   /* 游戏坊市窗口里的搜索助手（模拟输入） */
-    setInterval(updateMktHelper, 1000);
     /* 排障用：控制台敲 __xlAct() 就能看到「在不在游戏里 / 有没有在干活 / 卡片记的什么位置」 */
     window.__xlAct = () => ({
       world: WORLD.on, game: !!S.game, boot: !!document.querySelector('section.entry-loading'),
