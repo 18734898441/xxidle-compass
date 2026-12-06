@@ -169,6 +169,12 @@
       `<tr><td colspan="${cols.length}" class="dim" style="text-align:center;padding:22px">没有匹配的行</td></tr>`}</tbody></table></div>`;
   }
 
+  function huntTerrName(wid) {
+    const tid = String(wid || '').replace(/^hunt_/, '');
+    const terr = (S.snap && S.snap.content && S.snap.content.terr) || {};
+    if (!terr[tid]) return '';
+    return (String(wid).startsWith('hunt_b_') ? '首领 · ' : '猎场 · ') + terr[tid];
+  }
   const SLOT_CN = { weapon: '法器', head: '头冠', armour: '护甲', legs: '护腿', feet: '鞋履', accessory: '饰品', tool: '工具', pouch: '储物袋' };
   const TERR_CN = {};
   const QCOLOR = { ordinary: '#cfc0a2', uncommon: '#8fbf7a', rare: '#7aa2d8', epic: '#b98fe0', legendary: '#e0b96b' };
@@ -223,7 +229,8 @@
     const rows = marketRows();
     const top = [...rows].filter(r => r.unit != null).sort((x, y) => y.unit - x.unit).slice(0, 8);
     const act = S.snap.activity;
-    const work = act && S.snap.content.works.find(w => w.id === act.workId);
+    const work = act && (S.snap.content.works.find(w => w.id === act.workId)
+      || (huntTerrName(act.workId) ? { name: huntTerrName(act.workId) } : null));
     const lvSum = Object.values(sk).reduce((x, v) => x + (skillLevel(v) || 0), 0);
     return `
     <div class="grid c4" style="margin-bottom:12px">
