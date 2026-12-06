@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.6.29
+// @version      1.6.30
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -26,7 +26,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.6.29';
+  const SCRIPT_VER = '1.6.30';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -182,6 +182,95 @@
     try { Object.defineProperty(Patched, 'name', { value: 'WebSocket' }); } catch { }
     window.WebSocket = Patched;
   })();
+
+  /* ============================================================
+   * 1c. 洞府浮标：右上那块空地，有收获 / 在营造时才出现
+   *
+   * 灵田、栏舍、鱼塘、营造这四件事都得回洞府才看得到，人不盯着就错过成熟；
+   * 这里只写「现在能收什么 / 还差多久」，点不点得动不管，纯提示。
+   * 栏舍待收按客户端 Dy() 的口径算（产出生效 − 已收），跟洞府面板一致。
+   * ============================================================ */
+  let abodeEl = null;
+  const CAGE_GROW_MS = 48 * 3600000;      /* 鱼篓 48 小时长成（当季 36，取长的那个更稳） */
+
+  function ensureAbodeEl() {
+    if (abodeEl && abodeEl.isConnected) {
+      const gr = document.querySelector('.game');
+      if (gr && abodeEl.parentElement !== gr) gr.appendChild(abodeEl);
+      return abodeEl;
+    }
+    abodeEl = document.createElement('div');
+    abodeEl.id = '__xl_abode_hud';
+    /* 挂进 .game（z-index 90）：游戏窗口(100)/遮罩(101) 会自然把它压住，不会浮在坊市上面 */
+    abodeEl.style.cssText = 'position:fixed;z-index:90;pointer-events:none;display:none;'
+      + 'font:11px/16px "Noto Serif SC","Microsoft YaHei",serif;padding:5px 9px;'
+      + 'background:rgba(20,16,12,.86);border:1px solid rgba(160,132,92,.5);border-radius:2px;'
+      + 'color:#f3ead8;white-space:nowrap;box-sizing:border-box;box-shadow:0 6px 20px #0007';
+    (document.querySelector('.game') || document.body).appendChild(abodeEl);
+    return abodeEl;
+  }
+
+  function abodeLines(g) {
+    const a = g && g.abode;
+    if (!a) return [];
+    const now = Date.now(), out = [];
+    /* 灵田 */
+    const plots = (a.plots || []).filter(p => p && p.crop);
+    const ripe = plots.filter(p => p.readyAt <= now).length;
+    if (ripe) out.push(['灵田', ripe + ' 块可收']);
+    else if (plots.length) {
+      const next = Math.min.apply(null, plots.map(p => p.readyAt || Infinity));
+      if (isFinite(next)) out.push(['灵田', '下次 ' + dur(next - now)]);
+    }
+    /* 栏舍：待收 = min(上限, floor((now-at-成长)/间隔)) + 喂养 − 已收 */
+    for (const k of Object.keys(BARN_CN)) {
+      const arr = (a.stalls || {})[k] || [];
+      if (!arr.length) continue;
+      const grow = (k === 'coop' ? 4 : 8) * 3600000, every = (k === 'coop' ? 2 : 4) * 3600000;
+      let wait = 0;
+      for (const x of arr) {
+        if (x.at == null) continue;
+        const fed = Array.isArray(x.fed) ? x.fed.length : 0;
+        const laid = Math.min(4, Math.max(0, Math.floor((now - x.at - grow) / every))) + fed;
+        wait += Math.max(0, laid - (x.taken || 0));
+      }
+      if (wait) out.push([BARN_CN[k], wait + ' 个可收']);
+    }
+    /* 鱼塘 */
+    const cages = a.cages || [];
+    const fishReady = cages.filter(c => c && c.at && now >= c.at + CAGE_GROW_MS).length;
+    if (fishReady) out.push(['鱼塘', fishReady + ' 篓可起']);
+    /* 营造 */
+    const pj = a.project;
+    if (pj) {
+      const total = (pj.hours || 0) * 3600000;
+      const end = pj.startedAt ? pj.startedAt + total : null;
+      const pct = end && total > 0 ? Math.max(0, Math.min(1, (now - pj.startedAt) / total)) : 0;
+      const kind = projKind(pj);
+      out.push(['营造', (PROJ_CN[kind] || '工程') + ' · ' + projTarget(pj, kind)
+        + (end ? ' ' + Math.round(pct * 100) + '% · ' + (now >= end ? '已完工' : '剩 ' + dur(end - now)) : ' · 待开工')]);
+    }
+    return out;
+  }
+
+  function updateAbodeCard() {
+    const el = ensureAbodeEl();
+    if (!WORLD.on || !S.game) { el.style.display = 'none'; return; }
+    const lines = abodeLines(S.game);
+    if (!lines.length) { el.style.display = 'none'; return; }
+    const html = '<b style="color:#e0b96b;letter-spacing:.5px">洞府</b>'
+      + lines.map(([k, v]) => `<div><span style="color:#a89880">${esc(k)}</span> ${esc(v)}</div>`).join('');
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.style.display = 'block';
+    /* 贴收益面板左边：面板收起/展开、拖到别处，都不会被压住 */
+    const pr = panelRect();
+    const right = (pr ? Math.max(12, window.innerWidth - pr.left) : 16) + 10;
+    el.style.right = Math.round(right) + 'px';
+    el.style.top = '56px';
+    const maxW = Math.max(200, window.innerWidth - right - 20);
+    el.style.maxWidth = maxW + 'px';
+    el.style.whiteSpace = 'normal';
+  }
 
   let reqSeed = 900000000 + Math.floor(Math.random() * 90000000);
   function sendRaw(obj) {
@@ -1341,6 +1430,7 @@
     if (artsHost) artsHost.style.visibility = on ? '' : 'hidden';
     if (caveHost) caveHost.style.visibility = on ? '' : 'hidden';
     if (!on && hudEl) hudEl.style.display = 'none';
+    if (!on && abodeEl) abodeEl.style.display = 'none';
     if (!on && actEl) actEl.style.display = 'none';
   }
   function syncWorld() {
@@ -4405,6 +4495,8 @@
     setInterval(updateCultHud, 1000);    /* 游戏自己重排 HUD 时跟着挪位置 */
     updateActCard();                     /* 右侧作业浮卡：只在干活时出现 */
     setInterval(updateActCard, 1000);
+    updateAbodeCard();                   /* 右上角洞府浮标：有收获 / 在营造时才出现 */
+    setInterval(updateAbodeCard, 1000);
     /* 排障用：控制台敲 __xlAct() 就能看到「在不在游戏里 / 有没有在干活 / 卡片记的什么位置」 */
     window.__xlAct = () => ({
       world: WORLD.on, game: !!S.game, boot: !!document.querySelector('section.entry-loading'),
