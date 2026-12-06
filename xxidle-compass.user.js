@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.4
+// @version      1.8.5
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.4';
+  const SCRIPT_VER = '1.8.5';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4319,13 +4319,13 @@
     })() : ''}
 
     <div class="card">
-      <h4>狩猎区域排名 · 每小时（按实收灵石）</h4>
+      <h4>狩猎区域排名 · 每小时（按打怪掉落的灵石）</h4>
       ${(() => {
         const rows = ledgerRows(g, true).slice().sort((a, b) => b.stoneH - a.stoneH);
         if (!rows.length) return `<div class="hint">还没有狩猎台账。进一次猎场打上几分钟，这里会自动按区域排名。</div>`;
         const totalH = rows.reduce((a, r) => a + r.h, 0);
         const bad = rows.some(r => r.npcFallback);
-        return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>实收/时</th><th>掉落/时</th></tr></thead><tbody>
+        return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>灵石/时</th><th>物品/时</th></tr></thead><tbody>
         ${rows.slice(0, 10).map(r => `<tr>
           <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)}">${esc(workName(r.workId))}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
           <td class="mono">${nf(r.cultH, 1)}</td>
@@ -4334,8 +4334,8 @@
           <td class="mono mini" ${r.npcFallback ? 'style="color:#e0687a"' : ''}>${gold(r.goodsH)}</td>
         </tr>`).join('')}
         </tbody></table>
-        <div class="hint" style="margin-top:5px"><b>实收</b> = 服务器台账里这场真正到账的灵石（已扣手续费），排序就按它。
-        <b>掉落</b> = 打出来的东西按坊市近期成交中位价扣 3% 税折算的<b>估值</b>，卖出去才算钱${bad ? '；<b style="color:#e0687a">红字</b>=该区域掉落没有可靠成交价，只能按 NPC 回收价估' : ''}。
+        <div class="hint" style="margin-top:5px"><b>灵石</b> = 打怪掉落的灵石（服务器台账实收，已扣手续费，含系统结算），排序按它。
+        <b>物品</b> = 掉出来的装备/材料按坊市近期成交中位价扣 3% 税折算的<b>估值</b>，卖出去才算钱${bad ? '；<b style="color:#e0687a">红字</b>=该区域掉落没有可靠成交价，只能按 NPC 回收价估' : ''}。
         累计 ${nf(totalH, 1)} 小时，含跑图、等刷、存仓。只排打过的区域。</div>`;
       })()}
     </div>
