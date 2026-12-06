@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.5
+// @version      1.8.6
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.5';
+  const SCRIPT_VER = '1.8.6';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4172,6 +4172,14 @@
 
   /* 各档妖兽基础血量（客户端 fight_* 表，band1~7）；实际血量 = base × scale.health */
   const HUNT_BASE_HP = { 1: 80, 2: 140, 3: 230, 4: 396, 5: 495, 6: 1150, 7: 2600 };
+  /* 妖兽档位 → 大境界（1-2 炼气、3-4 筑基、5-6 金丹、7 元婴）。游戏里按档位给「推荐境界」。 */
+  const BAND_REALM = { 1: '炼气', 2: '炼气', 3: '筑基', 4: '筑基', 5: '金丹', 6: '金丹', 7: '元婴' };
+  function bandOf(workId) {
+    const C = S.content;
+    const tid = String(workId || '').replace(/^hunt_/, '');
+    const t2 = C && C.terr ? C.terr.get(tid) : null;
+    return t2 ? t2.band : 0;
+  }
 
   /* 没打过的猎场：按「血量 → 击杀速率 → 每杀收益」估每小时，只当参考。
      校准全部来自自己的台账：DPS 与非战斗耗时取当前这场狩猎，每杀收益按 band 从打过的区域取均值，
@@ -4327,7 +4335,7 @@
         const bad = rows.some(r => r.npcFallback);
         return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>灵石/时</th><th>物品/时</th></tr></thead><tbody>
         ${rows.slice(0, 10).map(r => `<tr>
-          <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)}">${esc(workName(r.workId))}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
+          <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)} · ${bandOf(r.workId) ? '第 ' + bandOf(r.workId) + ' 档' : ''}">${esc(workName(r.workId))}${bandOf(r.workId) ? ` <span class="tag t-mute">${BAND_REALM[bandOf(r.workId)] || ''}</span>` : ''}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
           <td class="mono">${nf(r.cultH, 1)}</td>
           <td class="mono mini">${nf(r.xpH)}</td>
           <td class="mono up">${gold(r.stoneH)}</td>
@@ -4751,8 +4759,8 @@
         };
       }
     }
-    const terr = {};
-    if (C && C.terr) for (const [id, v] of C.terr) terr[id] = (v && v.name) || id;
+    const terr = {}, terrBand = {};
+    if (C && C.terr) for (const [id, v] of C.terr) { terr[id] = (v && v.name) || id; terrBand[id] = (v && v.band) || 0; }
     const market = {};
     for (const [id, r] of Object.entries(S.market || {})) {
       if (!r) continue;
@@ -4777,7 +4785,7 @@
       roots: g.roots || null,
       skills: g.skills || {},
       market,
-      content: { items, works, terr, bossSets: (C && C.bossSets) || {} },
+      content: { items, works, terr, terrBand, bossSets: (C && C.bossSets) || {} },
       history: (g.activityHistory || []).slice(-200),
       activity: g.activityCurrent || null,
       abode: g.abode || null,
