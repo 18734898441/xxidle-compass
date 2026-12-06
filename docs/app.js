@@ -646,10 +646,15 @@
       }
     }
 
-    /* 通用掉落：秘境碎片 / 尘封器胚 / 五行为晶，各区域掉落率基本一致，
-       单独按「全部狩猎的每杀均值」摊，避免某个区域样本短、出得多就被高估。 */
-    const UNIVERSAL_RE = /^(unid_gear_\d+|(metal|wood|water|fire|earth)_essence|realm_shard)$/;
-    const isUniv = (id) => UNIVERSAL_RE.test(String(id).split('~')[0]);
+    /* 通用掉落：秘境碎片 / 尘封器胚 / 五行晶，各区域掉率一致，按档位（甚至五行）的均值摊；
+       品质变体（罕见/稀有/史诗/传说）也按全局比例摊，避免单区域运气影响。 */
+    const UNIVERSAL_RE = /^(unid_gear_\d+|realm_shard)$/;
+    const ESSENCE_ELEM = { metal_essence: 'metal', wood_essence: 'wood', water_essence: 'water', fire_essence: 'fire', earth_essence: 'earth' };
+    const QUAL_RE = /^(.+)_q_(uncommon|rare|epic|legendary)$/;
+    const baseOf = (id) => String(id).split('~')[0];
+    const isEssence = (id) => !!ESSENCE_ELEM[baseOf(id)];
+    const isQualVar = (id) => QUAL_RE.test(baseOf(id));
+    const isUniv = (id) => UNIVERSAL_RE.test(baseOf(id)) || isEssence(id);
 
     const scope = S.snap.history.filter(e => {
       if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) return false;
@@ -660,26 +665,64 @@
       return true;
     });
 
-    /* 通用掉落的每杀率要按「档位」分组：低档的尘封器胚（紫金/玄冥）不会掉在全档区域里，
-       混在一起算会把金丹区也算出紫金器。 */
-    const bands = S.snap.content.terrBand || {};
-    const bandOfTid = (tid) => bands[tid] || 0;
-    const gKillsByBand = {}, gUnivByBand = {};
+    const bandsMap = S.snap.content.terrBand || {};
+    const terrElems = S.snap.content.terrElem || {};
+    const bandOfTid = (tid) => bandsMap[tid] || 0;
+    const elemsOfTid = (tid) => terrElems[tid] || [];
+
+    /* 全局：按档位统计击杀数、通用掉落、五行晶（按元素） */
+    const gKillsByBand = {};
+    const gUnivByBand = {};                       /* band -> {id: qty}（秘境碎片/器胚） */
+    const gEssByBandElem = {};                    /* 'band|elem' -> {kills, qty} */
+    const gBase = {}, gVariants = {};             /* 品质分布：baseId -> {baseQty, varQty:{q:qty}} */
     for (const e of scope) {
-      const band = bandOfTid(String(e.workId).replace(/^hunt_/, ''));
-      gKillsByBand[band] = (gKillsByBand[band] || 0) + (e.cycles || 0);
-      const bucket = gUnivByBand[band] || (gUnivByBand[band] = {});
+      const tid = String(e.workId).replace(/^hunt_/, '');
+      const band = bandOfTid(tid);
+      const els = elemsOfTid(tid);
+      const kills = e.cycles || 0;
+      gKillsByBand[band] = (gKillsByBand[band] || 0) + kills;
+      const ub = gUnivByBand[band] || (gUnivByBand[band] = {});
       for (const [id, q] of Object.entries(e.items || {})) {
-        const b = String(id).split('~')[0];
-        if (isUniv(b)) bucket[b] = (bucket[b] || 0) + q;
+        const b = baseOf(id);
+        if (UNIVERSAL_RE.test(b)) { ub[b] = (ub[b] || 0) + q; continue; }
+        const el = ESSENCE_ELEM[b];
+        if (el) {
+          for (const ae of els) {
+            const key = band + '|' + ae;
+            const o = gEssByBandElem[key] || (gEssByBandElem[key] = { kills: 0, qty: 0 });
+            o.kills += kills;
+            if (ae === el) o.qty += q;
+          }
+          continue;
+        }
+        const m = b.match(QUAL_RE);
+        if (m) {
+          const base = m[1], qk = m[2];
+          const rec = gVariants[base] || (gVariants[base] = {});
+          rec[qk] = (rec[qk] || 0) + q;
+        } else {
+          gBase[b] = (gBase[b] || 0) + q;
+        }
       }
     }
-    const gRateByBand = {};
+    /* 每个基底的品质比例（相对基础款） */
+    const qualRatio = {};
+    for (const [base, rec] of Object.entries(gVariants)) {
+      const tot = gBase[base] || 0;
+      if (!tot) continue;
+      const r = qualRatio[base] = {};
+      for (const [qk, qty] of Object.entries(rec)) r[qk] = qty / tot;
+    }
+    const univRateByBand = {};
     for (const [band, m] of Object.entries(gUnivByBand)) {
       const k = gKillsByBand[band] || 0;
       if (!k) continue;
-      const r = gRateByBand[band] = {};
+      const r = univRateByBand[band] = {};
       for (const [id, q] of Object.entries(m)) r[id] = q / k;
+    }
+    const essRate = {};
+    for (const [key, o] of Object.entries(gEssByBandElem)) {
+      if (o.kills > 0) essRate[key] = o.qty / o.kills;
     }
 
     const agg = {};
@@ -690,8 +733,8 @@
       o.wall += wall; o.kills += e.cycles || 0; o.cult += e.cultivation || 0; o.stones += e.stones || 0;
       o.fees += e.fees || 0;
       for (const [id, q] of Object.entries(e.items || {})) {
-        const b = String(id).split('~')[0];
-        if (isUniv(b)) continue;                    /* 通用掉落不按本区域实测算 */
+        const b = baseOf(id);
+        if (isUniv(b) || isQualVar(b)) continue;   /* 通用/品质变体走全局均值 */
         const npc = npcPrice(id);
         const mkt = marketValue(id);
         o.itemsNpc += (npc != null ? npc : 0) * q;
@@ -706,20 +749,38 @@
       }
     }
 
-    /* 再把通用掉落按「同档位的每杀均值 × 本区域击杀数」补进去；
-       期望数不到 0.5 个的一律不列（否则会出现「掉 0 个紫金器」这种行）。 */
+    /* 补：通用掉落（按档位）、五行晶（按档位 + 本区五行）、品质变体（全局比例 × 本区基础款数量） */
+    const addItem = (o, id, q, tag) => {
+      if (!(q >= 0.5)) return;
+      const npc = npcPrice(id), mkt = marketValue(id);
+      o.itemsNpc += (npc != null ? npc : 0) * q;
+      o.itemsMkt += (mkt != null ? mkt : (npc || 0)) * q;
+      o.allQ += q;
+      if (mkt != null) o.mktQ += q;
+      o.qty[id + (tag || '@univ')] = q;
+    };
     for (const o of Object.values(agg)) {
-      const band = bandOfTid(String(o.wid).replace(/^hunt_/, ''));
-      for (const [id, rate] of Object.entries(gRateByBand[band] || {})) {
-        const q = rate * o.kills;
-        if (!(q >= 0.5)) continue;
-        const npc = npcPrice(id);
-        const mkt = marketValue(id);
-        o.itemsNpc += (npc != null ? npc : 0) * q;
-        o.itemsMkt += (mkt != null ? mkt : (npc || 0)) * q;
-        o.allQ += q;
-        if (mkt != null) o.mktQ += q;
-        o.qty[id + '@univ'] = q;
+      const tid = String(o.wid).replace(/^hunt_/, '');
+      const band = bandOfTid(tid), els = elemsOfTid(tid);
+      for (const [id, rate] of Object.entries(univRateByBand[band] || {})) addItem(o, id, rate * o.kills);
+      for (const el of els) {
+        const rate = essRate[band + '|' + el];
+        if (rate) {
+          const id = Object.keys(ESSENCE_ELEM).find(k => ESSENCE_ELEM[k] === el);
+          if (id) addItem(o, id, rate * o.kills);
+        }
+      }
+      /* 品质变体：只给本区真的掉过基础款的物品补 */
+      const baseQty = {};
+      for (const [id, q] of Object.entries(o.qty)) {
+        const b = baseOf(id);
+        if (QUAL_RE.test(b)) continue;
+        baseQty[b] = (baseQty[b] || 0) + q;
+      }
+      for (const [base, ratios] of Object.entries(qualRatio)) {
+        const bq = baseQty[base];
+        if (!bq) continue;
+        for (const [qk, r] of Object.entries(ratios)) addItem(o, base + '_q_' + qk, bq * r);
       }
     }
 
