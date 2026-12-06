@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /xxidle-compass.user.js
+
+Sitemap: https://xxidle-compass.pages.dev/sitemap.xml
