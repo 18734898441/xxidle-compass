@@ -713,16 +713,31 @@
       const r = qualRatio[base] = {};
       for (const [qk, qty] of Object.entries(rec)) r[qk] = qty / tot;
     }
-    const univRateByBand = {};
+    /* 每个通用物品只用一个「全局每杀率」，不再按档位各算一份（那样样本少的档会飘）。
+       器胚靠「出现过的档位」限制，避免低档器胚漏到高档区；秘境碎片这类一直掉，就全区域通用。 */
+    const GLOBAL_ANY_BAND = new Set(['realm_shard']);
+    const univItem = {};
     for (const [band, m] of Object.entries(gUnivByBand)) {
       const k = gKillsByBand[band] || 0;
-      if (!k) continue;
-      const r = univRateByBand[band] = {};
-      for (const [id, q] of Object.entries(m)) r[id] = q / k;
+      for (const [id, q] of Object.entries(m)) {
+        const rec = univItem[id] || (univItem[id] = { qty: 0, kills: 0, bands: new Set() });
+        rec.qty += q; rec.kills += k; rec.bands.add(Number(band));
+      }
     }
+    for (const [id, rec] of Object.entries(univItem)) {
+      rec.rate = rec.kills ? rec.qty / rec.kills : 0;
+      rec.everywhere = GLOBAL_ANY_BAND.has(id);
+    }
+    /* 五行晶同理：一个元素一个全局率（同一元素在不同档位不该有差别） */
     const essRate = {};
+    const essKills = {};
     for (const [key, o] of Object.entries(gEssByBandElem)) {
-      if (o.kills > 0) essRate[key] = o.qty / o.kills;
+      const el = key.split('|')[1];
+      essRate[el] = (essRate[el] || 0) + o.qty;
+      essKills[el] = (essKills[el] || 0) + o.kills;
+    }
+    for (const el of Object.keys(essRate)) {
+      essRate[el] = essKills[el] ? essRate[el] / essKills[el] : 0;
     }
 
     const agg = {};
@@ -762,13 +777,16 @@
     for (const o of Object.values(agg)) {
       const tid = String(o.wid).replace(/^hunt_/, '');
       const band = bandOfTid(tid), els = elemsOfTid(tid);
-      for (const [id, rate] of Object.entries(univRateByBand[band] || {})) addItem(o, id, rate * o.kills);
+      for (const [id, rec] of Object.entries(univItem)) {
+        if (!rec.rate) continue;
+        if (!rec.everywhere && !rec.bands.has(Number(band))) continue;
+        addItem(o, id, rec.rate * o.kills);
+      }
       for (const el of els) {
-        const rate = essRate[band + '|' + el];
-        if (rate) {
-          const id = Object.keys(ESSENCE_ELEM).find(k => ESSENCE_ELEM[k] === el);
-          if (id) addItem(o, id, rate * o.kills);
-        }
+        const rate = essRate[el];
+        if (!rate) continue;
+        const id = Object.keys(ESSENCE_ELEM).find(k => ESSENCE_ELEM[k] === el);
+        if (id) addItem(o, id, rate * o.kills);
       }
       /* 品质变体：只给本区真的掉过基础款的物品补 */
       const baseQty = {};
