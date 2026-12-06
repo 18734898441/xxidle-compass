@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.8.7
+// @version      1.8.8
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.8.7';
+  const SCRIPT_VER = '1.8.8';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -133,10 +133,10 @@
         if (m.self) S.selfName = m.self.name;
         break;
       case 'game':
-        if (m.save) { S.game = m.save; for (const f of hooks.game) f(S.game, 'full'); }
+        if (m.save) { S.game = m.save; checkTpFee(); for (const f of hooks.game) f(S.game, 'full'); }
         break;
       case 'game_patch':
-        if (S.game) { S.game = applyPatch(S.game, m); for (const f of hooks.game) f(S.game, 'patch'); }
+        if (S.game) { S.game = applyPatch(S.game, m); checkTpFee(); for (const f of hooks.game) f(S.game, 'patch'); }
         break;
       case 'market_summary': {
         if (m.full) S.market = {};
@@ -166,6 +166,29 @@
   /* 出手方向的嗅探：只认 task 里的「传送」与「遁行符」，用来统计这一趟跑图省了多少。
      只读：把帧原样交给页面，不改内容、不拦包。 */
   const COMMUTE = { tp: [], tal: [] };
+  /* 传送费采样：发 waystation_teleport 时记下当前灵石，等下一帧存档回来比对减少量。
+     传送/驿站扣钱是服务端结算的，客户端不发扣费消息，只能这样反推。 */
+  const TP_FEE = { pending: null, events: [] };
+  const curStones = () => (S.game && S.game.currency && S.game.currency.spiritStones != null)
+    ? Number(S.game.currency.spiritStones) : null;
+  function checkTpFee() {
+    const p = TP_FEE.pending;
+    if (!p) return;
+    const now = curStones();
+    if (now == null || p.before == null) { TP_FEE.pending = null; return; }
+    const dt = Date.now() - p.at;
+    if (dt > 20000) { TP_FEE.pending = null; return; }
+    if (now < p.before) {
+      TP_FEE.events.push({ at: p.at, fee: p.before - now, to: p.to });
+      if (TP_FEE.events.length > 300) TP_FEE.events.shift();
+      TP_FEE.pending = null;
+    } else if (dt > 3000 && now === p.before) {
+      /* 三秒没变化：大概这趟是免费传送（洞府/宗门阵），记 0 也留个痕 */
+      TP_FEE.events.push({ at: p.at, fee: 0, to: p.to });
+      if (TP_FEE.events.length > 300) TP_FEE.events.shift();
+      TP_FEE.pending = null;
+    }
+  }
   function observeSend(raw) {
     if (typeof raw !== 'string' || raw.charCodeAt(0) !== 123) return;
     let m; try { m = JSON.parse(raw); } catch { return; }
@@ -174,6 +197,7 @@
     if (m.cmd.c === 'waystation_teleport') {
       COMMUTE.tp.push({ at, to: m.cmd.targetId || '' });
       if (COMMUTE.tp.length > 400) COMMUTE.tp.shift();
+      TP_FEE.pending = { at, before: curStones(), to: m.cmd.targetId || '' };
     } else if (m.cmd.c === 'use_talisman' && /talisman/.test(m.cmd.itemId || '')) {
       COMMUTE.tal.push({ at, id: m.cmd.itemId });
       if (COMMUTE.tal.length > 400) COMMUTE.tal.shift();
@@ -4799,6 +4823,7 @@
       skills: g.skills || {},
       market,
       content: { items, works, terr, terrBand, terrElem, bossSets: (C && C.bossSets) || {} },
+      tpFees: TP_FEE.events.slice(-200),
       history: (g.activityHistory || []).slice(-200),
       activity: g.activityCurrent || null,
       abode: g.abode || null,
