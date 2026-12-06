@@ -433,6 +433,7 @@
         <div style="color:#e8cf9a;font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
         <div class="kv" style="margin-top:4px"><span class="k">2 件</span><span style="text-align:right;max-width:70%">${esc(s.two)}</span></div>
         <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
+        ${s.pve ? `<div class="kv"><span class="k">首领战</span><span style="text-align:right;max-width:70%;color:#7fd6a5">${esc(s.pve)}</span></div>` : ''}
       </div></div>`).join('');
 
     const noStats = all.length > 0 && all.every(r => !r.atk && !r.def && !r.hp && !r.mana && !r.acc && !r.eva);
