@@ -219,7 +219,7 @@
   }
   const SLOT_CN = { weapon: '法器', head: '头冠', armour: '护甲', legs: '护腿', feet: '鞋履', accessory: '饰品', tool: '工具', pouch: '储物袋' };
   const TERR_CN = {};
-  const QCOLOR = { ordinary: '#cfc0a2', uncommon: '#8fbf7a', rare: '#7aa2d8', epic: '#b98fe0', legendary: '#e0b96b' };
+  const QCOLOR = { ordinary: '#cfc0a2', uncommon: '#8fbf7a', rare: '#7aa2d8', epic: '#b98fe0', legendary: 'var(--gold)' };
   const QCN = { ordinary: '普通', uncommon: '罕见', rare: '稀有', epic: '史诗', legendary: '传说' };
   function itemName(r) { return `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>`; }
 
@@ -474,7 +474,7 @@
     const setCards = Object.entries(sets).map(([id, s]) => `<div class="card" style="margin:0;cursor:pointer"
         data-setcard="${esc(id)}" title="点开看这套的全部部件">
       <div class="bd">
-        <div style="color:#e8cf9a;font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
+        <div style="color:var(--gold2);font-size:13px">${esc(s.name)}<span class="dim" style="font-size:11px;margin-left:6px">${esc(s.stage || '')}</span></div>
         <div class="kv" style="margin-top:4px"><span class="k">2 件</span><span style="text-align:right;max-width:70%">${esc(s.two)}</span></div>
         <div class="kv"><span class="k">4 件</span><span style="text-align:right;max-width:70%">${esc(s.four)}</span></div>
         ${s.pve ? `<div class="kv"><span class="k">首领战</span><span style="text-align:right;max-width:70%;color:#7fd6a5">${esc(s.pve)}</span></div>` : ''}
@@ -483,7 +483,7 @@
 
     const noStats = all.length > 0 && all.every(r => !r.atk && !r.def && !r.hp && !r.mana && !r.acc && !r.eva);
     return `
-    ${noStats ? `<div class="card"><div class="bd" style="color:#e0b96b">
+    ${noStats ? `<div class="card"><div class="bd" style="color:var(--gold)">
       ⚠ 这份快照里没有装备属性 —— 脚本版本太旧（1.7.x 只带了部位/境界）。<br>
       把脚本更新到 <b>1.8.1</b>（<a href="https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js" target="_blank">安装地址</a>），
       刷新游戏页后到「数据」页点「清空本机数据」，再点「同步」。
@@ -505,7 +505,7 @@
         <span class="dim">品质</span>
         <button class="chip ${qualSel === 'all' ? 'on' : ''}" data-gqual="all">全部</button>
         ${QUALITY_ORDER.map(qq => `<button class="chip ${qualSel === qq ? 'on' : ''}" data-gqual="${qq}"
-          style="${qualSel === qq ? '' : 'color:' + (QCOLOR[qq] || '#8d9884')}">${QCN[qq] || qq}</button>`).join('')}
+          style="${qualSel === qq ? '' : 'color:' + (QCOLOR[qq] || 'var(--muted)')}">${QCN[qq] || qq}</button>`).join('')}
       </div>
       <div class="toolbar">
         <span class="dim">境界</span>
@@ -530,7 +530,7 @@
           const mine = myEls.includes(e);
           const label = mine ? `${ELEM_CN[e]}<span class="dim" style="font-size:9.5px;margin-left:2px">${e === roots.primary ? '主' : '辅'}</span>` : ELEM_CN[e];
           return `<button class="chip ${elemSel === e ? 'on' : ''}" data-gele="${e}"
-            style="${elemSel === e ? '' : 'color:' + (mine ? 'var(--gold)' : '#8d9884')}">${label} ${elemCount[e] || 0}</button>`;
+            style="${elemSel === e ? '' : 'color:' + (mine ? 'var(--gold)' : 'var(--muted)')}">${label} ${elemCount[e] || 0}</button>`;
         }).join('')}
         <button class="chip ${rootSel === 'fit' ? 'on' : ''}" data-groot="${rootSel === 'fit' ? 'all' : 'fit'}">只看我能用的</button>
       </div>
@@ -541,7 +541,7 @@
         ${Object.entries(sets).map(([id, s]) => `<button class="chip ${setSel === id ? 'on' : ''}" data-gset="${esc(id)}">${esc(s.name)}</button>`).join('')}
         <span class="sp"></span><span class="dim">${rows.length} / ${all.length}</span>
       </div>
-      ${rows.length === 0 ? `<div class="toolbar" style="border-top:1px solid var(--line);color:#e0b96b;font-size:11.5px">
+      ${rows.length === 0 ? `<div class="toolbar" style="border-top:1px solid var(--line);color:var(--gold);font-size:11.5px">
         ⚠ 当前组合没有结果：
         ${realmSel === 'fit' ? '境界=「我穿得上的」' : realmSel !== 'all' ? '境界=' + esc(REALM_CN[realmSel] || realmSel) : ''}
         ${slotSel !== 'all' ? ' · 部位=' + esc(SLOT_CN[slotSel] || slotSel) : ''}
@@ -555,7 +555,7 @@
       <div class="toolbar" style="border-top:1px solid var(--line)"><span class="dim" style="font-size:11px">
         属性 = 装备自带基础值（品质倍率已计入），<b>不含洗练词条</b>；按表头可排序</span></div>
       ${table([
-        { k: 'name', t: '装备', render: r => `<span data-gear="${esc(r.id)}" style="cursor:pointer;border-bottom:1px dashed #445;color:${QCOLOR[r.quality] || '#cfc0a2'}" title="点开看制作材料 / 获取方式">${esc(r.name)}</span>` },
+        { k: 'name', t: '装备', render: r => `<span data-gear="${esc(r.id)}" style="cursor:pointer;border-bottom:1px dashed var(--line2);color:${QCOLOR[r.quality] || '#cfc0a2'}" title="点开看制作材料 / 获取方式">${esc(r.name)}</span>` },
         { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
         { k: 'quality', t: '品质', raw: r => QUALITY_ORDER.indexOf(r.quality),
           render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(QCN[r.quality] || r.quality || '—')}</span>` },
@@ -991,7 +991,7 @@
       ${gains.length ? table([
         { k: 'name', t: '区域', render: r => {
             const spawn = r.kinds.length ? ` · 刷：${r.kinds.map(k => k[0] + (k[3] ? '×' + k[3] : '')).join('、')}` : '';
-            return `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed #445" title="点开看掉落明细${esc(spawn)}">${esc(r.name)}</span>`;
+            return `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)" title="点开看掉落明细${esc(spawn)}">${esc(r.name)}</span>`;
           } },
         { k: 'band', t: '妖兽境界', render: r => r.realm
             ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)} · ${r.band}档</span>`
@@ -1176,7 +1176,7 @@
     const pi0 = modalPrice(itemId);
     const unit = pi0.v;
     const w = recipeFor(itemId);
-    let html = `<div style="color:#e8cf9a;font-size:13px">${esc(name)} ×${need}</div>`;
+    let html = `<div style="color:var(--gold2);font-size:13px">${esc(name)} ×${need}</div>`;
     html += `<div class="kv"><span class="k">单价</span><span class="mono ${priceCls(pi0.src)}">${unit != null ? num(unit) : '—'}</span></div>`;
     html += `<div class="kv"><span class="k">小计</span><span class="mono ${priceCls(pi0.src)}">${unit != null ? num(unit * need) : '—'}</span></div>`;
     if (!w) {
@@ -1199,7 +1199,7 @@
       const p2 = modalPrice(iid).v;
       return a + (p2 != null ? p2 * n * batch : 0);
     }, 0);
-    html += `<div style="margin-top:8px;color:#cbb994">合成方式：${esc(w.name)}
+    html += `<div style="margin-top:8px;color:var(--gold)">合成方式：${esc(w.name)}
       <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} ${w.level ? 'Lv.' + w.level : ''} · 单次 ${dur(w.durationMs)}</span></div>`;
     html += `<div class="kv"><span class="k">需要合成</span><span class="mono">${batch} 次</span></div>`;
     html += rows;
@@ -1256,7 +1256,7 @@
           <span class="mono ${priceCls(pi.src)}">${line != null ? num(line) : '—'}</span></div>`;
       }).join('');
       return `<div style="margin-bottom:8px">
-        <div style="color:#e8cf9a">${esc(w.name)}
+        <div style="color:var(--gold2)">${esc(w.name)}
           <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} · 单次 ${dur(w.durationMs)}</span>
           <span class="tag" style="margin-left:4px">${esc(QCN[myQ] || myQ)}配方</span></div>
         ${rows}
@@ -1313,7 +1313,7 @@
     };
     scanBoss(firstInputs, 0);
     const bossMats = Object.entries(bossAcc);
-    const bossSrcHtml = bossMats.length ? `<h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">首领材料怎么来</h4>
+    const bossSrcHtml = bossMats.length ? `<h4 style="margin:12px 0 6px;color:var(--gold);font-size:12.5px">首领材料怎么来</h4>
       ${bossMats.map(([iid, n]) => {
         const base = String(iid).split('~')[0];
         const itm = S.snap.content.items[base] || S.snap.content.items[iid] || {};
@@ -1328,7 +1328,7 @@
         });
         const sched = hit ? `每 ${(hit.everyMs / 3600000).toFixed(0)} 小时一轮，窗口 ${(hit.windowMs / 60000).toFixed(0)} 分钟` : '每 6 小时一轮，窗口 1 小时';
         return `<div style="margin-bottom:8px;font-size:11.5px;line-height:1.7">
-          <span style="color:#e8cf9a">${esc(materialName(iid))} ×${n}</span>
+          <span style="color:var(--gold2)">${esc(materialName(iid))} ×${n}</span>
           <span class="tag" style="margin-left:4px">${isSoul ? '首领精魄' : '首领战利品'}</span>
           <div>来源：${hit ? `<b>${esc(hit.name)}</b>（第 ${hit.band} 档首领）` : '区域首领掉落'}，${sched}</div>
           ${desc ? `<div class="dim">${esc(desc)}</div>` : ''}
@@ -1355,16 +1355,16 @@
         <div>
           <div class="kv"><span class="k">属性</span><span>${esc(statLine)}</span></div>
           <div class="kv"><span class="k">坊市</span><span class="mono">${m ? `买一 ${m.bid != null ? num(m.bid) : '—'} · 卖一 ${m.ask != null ? num(m.ask) : '—'} · 中位 ${m.median != null ? num(m.median) : '—'}` : '<span class="dim">暂无挂单</span>'}</span></div>
-          <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">怎么得到</h4>
-          ${setInfo ? `<div style="margin-bottom:8px;color:#e0b96b">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
+          <h4 style="margin:12px 0 6px;color:var(--gold);font-size:12.5px">怎么得到</h4>
+          ${setInfo ? `<div style="margin-bottom:8px;color:var(--gold)">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
           ${recipeHtml}
           ${bossSrcHtml}
-          <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">台账里掉过的地方</h4>
+          <h4 style="margin:12px 0 6px;color:var(--gold);font-size:12.5px">台账里掉过的地方</h4>
           <div>${dropHtml}</div>
           <div class="dim" style="margin-top:10px;font-size:11px">价格：<span class="up">绿色</span>=坊市成交/买一价（扣 3% 税），<span class="down">红色</span>=无报价按 NPC。</div>
         </div>
         <div style="border-left:1px solid var(--line);padding-left:16px">
-          <h4 style="margin:0 0 8px;color:#cbb994;font-size:12.5px">材料怎么合成 / 怎么获得</h4>
+          <h4 style="margin:0 0 8px;color:var(--gold);font-size:12.5px">材料怎么合成 / 怎么获得</h4>
           ${synthHtml}
         </div>
       </div>
@@ -1420,7 +1420,7 @@
           <b>NPC 单价</b>：商人回收价（卖不掉时的保底） ·
           <b>NPC 贡献/时</b>：全按商人价卖能有多少。
         </div>
-        ${row.hours < 0.5 ? `<div style="margin-top:6px;font-size:11px;color:#e0b96b">⚠ 样本只有 ${dur(row.hours * 3600000)}，单件稀有掉落就能把「贡献/时」顶得很高（${nf(row.kills)} 杀里出 1~3 个都会失真），建议把统计范围切到「近 3 天」再看。</div>` : ''}
+        ${row.hours < 0.5 ? `<div style="margin-top:6px;font-size:11px;color:var(--gold)">⚠ 样本只有 ${dur(row.hours * 3600000)}，单件稀有掉落就能把「贡献/时」顶得很高（${nf(row.kills)} 杀里出 1~3 个都会失真），建议把统计范围切到「近 3 天」再看。</div>` : ''}
       </div>
       <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
     </div>`;
@@ -1599,7 +1599,7 @@
   (function boot() {
     const l = document.createElement('link');
     l.rel = 'icon';
-    l.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#0f130e"/><text x="16" y="23" font-size="19" text-anchor="middle" fill="#d9b978">盘</text></svg>');
+    l.href = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="#0f130e"/><text x="16" y="23" font-size="19" text-anchor="middle" fill="var(--gold)">盘</text></svg>');
     document.head.appendChild(l);
 
     const s = load(SET_KEY, {});
