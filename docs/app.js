@@ -1149,7 +1149,27 @@
 
     /* 首领材料：配方里属于首领掉落池的，把来源写清楚 */
     const bossSet = new Set(S.snap.content.bossItems || []);
-    const bossMats = Object.entries(firstInputs).filter(([iid]) => bossSet.has(String(iid).split('~')[0]) || bossSet.has(iid));
+    /* 把配方树扫到底（最多 3 层），把藏在子配方里的首领材料也捞出来 */
+    const bossAcc = {};
+    const scanBoss = (inputs, depth) => {
+      if (depth > 3) return;
+      const terrKeys = (S.snap.content.bossTerrs || []).map(x => String(x.name || '').slice(0, 2)).filter(Boolean);
+      for (const [iid, n] of Object.entries(inputs || {})) {
+        const base = String(iid).split('~')[0];
+        const nm = (S.snap.content.items[base] || {}).name || '';
+        /* 首领池里的，或名字带「云雷/北岭/沧渊…」这类首领地名前缀的（云雷角这种战利品） */
+        const isBoss = bossSet.has(base) || bossSet.has(iid) || terrKeys.some(k => nm.startsWith(k));
+        if (isBoss) bossAcc[base] = (bossAcc[base] || 0) + n;
+        const w2 = recipeFor(iid);
+        if (!w2) continue;
+        const m2 = String(iid).match(/_q_(uncommon|rare|epic|legendary)$/);
+        const q2 = m2 ? m2[1] : 'ordinary';
+        const qv2 = (w2.qualityVariants || {})[q2] || null;
+        scanBoss(qv2 ? qv2.inputs : (w2.inputs || {}), depth + 1);
+      }
+    };
+    scanBoss(firstInputs, 0);
+    const bossMats = Object.entries(bossAcc);
     const bossSrcHtml = bossMats.length ? `<h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">首领材料怎么来</h4>
       ${bossMats.map(([iid, n]) => {
         const base = String(iid).split('~')[0];
