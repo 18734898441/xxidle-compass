@@ -23,6 +23,11 @@ html[data-theme="cinnabar"]{
   --ink:#f0e3d8; --muted:#9a8578; --dim:#6b5a4f; --gold:#e08a63; --gold2:#f3c3a6;
   --jade:#8fd0a8; --red:#e0687a; --blue:#8fb8d4;
 }
+/* 密度：紧凑 / 标准 */
+html[data-density="compact"] td{padding:2px 7px;font-size:11.5px}
+html[data-density="compact"] th{padding:3px 7px;font-size:11.5px}
+html[data-density="compact"] .card>.hd{padding:6px 10px}
+html[data-density="compact"] .toolbar{padding:5px 10px}
 html[data-theme="jade"] body{background-image:radial-gradient(1100px 520px at 8% -8%, rgba(60,140,105,.16), transparent 62%)}
 html[data-theme="cinnabar"] body{background-image:radial-gradient(1100px 520px at 8% -8%, rgba(190,90,50,.16), transparent 62%)}
 html[data-theme="inkblue"] body{background-image:radial-gradient(1100px 520px at 8% -8%, rgba(70,120,170,.16), transparent 62%)}
@@ -155,6 +160,6 @@ footer{color:#4f5a4a;font-size:10.5px;text-align:center;padding:14px}
   </div>
 </div>
 <input type="file" id="file" accept=".json" hidden>
-<script src="app.js?v=202612072142"></script>
+<script src="app.js?v=202612072144"></script>
 </body>
 </html>
