@@ -538,7 +538,7 @@
       <div class="toolbar" style="border-top:1px solid var(--line)"><span class="dim" style="font-size:11px">
         属性 = 装备自带基础值（品质倍率已计入），<b>不含洗练词条</b>；按表头可排序</span></div>
       ${table([
-        { k: 'name', t: '装备', render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(r.name)}</span>` },
+        { k: 'name', t: '装备', render: r => `<span data-gear="${esc(r.id)}" style="cursor:pointer;border-bottom:1px dashed #445;color:${QCOLOR[r.quality] || '#cfc0a2'}" title="点开看制作材料 / 获取方式">${esc(r.name)}</span>` },
         { k: 'slot', t: '部位', render: r => esc(SLOT_CN[r.slot] || r.slot) },
         { k: 'quality', t: '品质', raw: r => QUALITY_ORDER.indexOf(r.quality),
           render: r => `<span style="color:${QCOLOR[r.quality] || '#cfc0a2'}">${esc(QCN[r.quality] || r.quality || '—')}</span>` },
@@ -996,6 +996,89 @@
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm });
   }
 
+  /* ---------------- 装备获取方式弹窗 ---------------- */
+  function openGearModal(id) {
+    const it = S.snap.content.items[id] || {};
+    const g = it.gear || {};
+    const baseId = it.baseId || id;
+    const sets = S.snap.content.bossSets || {};
+    const works = S.snap.content.works || [];
+    const st = g.stats || g.base || {};
+
+    /* 配方：产出里含这件（或它的基础型） */
+    const recipes = works.filter(w => {
+      for (const oid of Object.keys(w.outputs || {})) {
+        if (oid === id || oid === baseId) return true;
+      }
+      return false;
+    });
+    const recipeHtml = recipes.length ? recipes.map(w => {
+      const rows = Object.entries(w.inputs || {}).map(([iid, n]) => {
+        const nm = (S.snap.content.items[iid] || {}).name || iid;
+        const p = priceOf(iid);
+        return `<div class="kv"><span class="k">${esc(nm)} ×${n}</span><span class="mono">${p != null ? gold(p * n) : '—'}</span></div>`;
+      }).join('');
+      const cost = Object.entries(w.inputs || {}).reduce((a, [iid, n]) => { const p = priceOf(iid); return a + (p != null ? p * n : 0); }, 0);
+      return `<div style="margin-bottom:8px">
+        <div style="color:#e8cf9a">${esc(w.name)} <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} · 单次 ${dur(w.durationMs)}</span></div>
+        ${rows}
+        <div class="kv"><span class="k">材料合计</span><span class="mono">${gold(cost)}</span></div>
+      </div>`;
+    }).join('') : '<div class="dim">没有制作配方（只能靠掉落 / 坊市 / 首领遗宝鉴定）</div>';
+
+    /* 首领套装：来自鉴宝洗练 */
+    const setInfo = g.bossSet ? sets[g.bossSet] : null;
+
+    /* 掉落过这件（或变体）的区域 */
+    const drops = {};
+    for (const e of (S.snap.history || [])) {
+      const wid = e && e.workId;
+      if (!wid || !wid.startsWith('hunt_')) continue;
+      for (const [iid, n] of Object.entries(e.items || {})) {
+        const b = String(iid).split('~')[0];
+        if (b === baseId || b === id) {
+          const tid = wid.replace(/^hunt_/, '');
+          const nm = (S.snap.content.terr || {})[tid] || tid;
+          drops[nm] = (drops[nm] || 0) + n;
+        }
+      }
+    }
+    const dropHtml = Object.entries(drops).sort((a, b) => b[1] - a[1]).slice(0, 8)
+      .map(([nm, n]) => `<span class="tag">${esc(nm)} ×${nf(n)}</span>`).join(' ') || '<span class="dim">台账里没有这件的掉落记录</span>';
+
+    const m = S.snap.market[id] || S.snap.market[baseId] || null;
+    const statLine = [['攻击', st.attack], ['防御', st.defence], ['气血', st.health], ['灵力', st.mana], ['命中', st.accuracy], ['闪避', st.evasion]]
+      .filter(([, v]) => v).map(([k, v]) => `${k} ${nf(v, 2)}`).join(' · ') || '无战斗属性';
+
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" style="width:min(620px,94vw)">
+      <div class="hd">${esc(it.name || id)}
+        <span class="tag" style="margin-left:8px">${esc(QCN[it.quality] || '')}</span>
+        <span class="tag">${esc(SLOT_CN[g.slot] || g.slot || '—')}</span>
+        <span class="tag">${esc(REALM_CN[g.realmId] || g.realmId || '—')} ${g.stage || ''}</span>
+        ${g.element ? `<span class="tag">${esc(ELEM_CN[g.element] || g.element)}</span>` : ''}
+        ${setInfo ? `<span class="tag warn">${esc(setInfo.name)}</span>` : ''}
+      </div>
+      <div class="bd" style="max-height:66vh;overflow:auto">
+        <div class="kv"><span class="k">属性</span><span>${esc(statLine)}</span></div>
+        <div class="kv"><span class="k">坊市</span><span class="mono">${m ? `买一 ${m.bid != null ? gold(m.bid) : '—'} · 卖一 ${m.ask != null ? gold(m.ask) : '—'} · 成交中位 ${m.median != null ? gold(m.median) : '—'}` : '<span class="dim">暂无挂单</span>'}</span></div>
+
+        <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">怎么得到</h4>
+        ${setInfo ? `<div style="margin-bottom:8px;color:#e0b96b">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
+        ${recipeHtml}
+
+        <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">台账里掉过的地方</h4>
+        <div>${dropHtml}</div>
+      </div>
+      <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
+    </div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove();
+    });
+  }
+
   /* ---------------- 掉落明细弹窗 ---------------- */
   function openDropModal(row) {
     const items = Object.entries(row.qty || {}).map(([idRaw, q]) => {
@@ -1070,6 +1153,8 @@
 
   /* ---------------- 事件 ---------------- */
   document.addEventListener('click', (e) => {
+    const gearEl = e.target.closest('[data-gear]');
+    if (gearEl) { openGearModal(gearEl.dataset.gear); return; }
     const dropEl = e.target.closest('[data-drop]');
     if (dropEl) {
       const wid = dropEl.dataset.drop;
