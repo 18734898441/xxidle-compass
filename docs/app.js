@@ -816,7 +816,7 @@
       }
     }
 
-    const rows = Object.values(agg).filter(o => o.kills > 0).map(o => {
+    const visited = Object.values(agg).filter(o => o.kills > 0).map(o => {
       const h = o.wall / 3600000;
       const tid = o.wid.replace(/^hunt_/, '');
       const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {}, elems = S.snap.content.terrElem || {};
@@ -841,19 +841,44 @@
         killsH: o.kills / h, hours: h,
       };
     }).sort((a, b) => b.realH - a.realH);
-    const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
-    /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
+
+    /* 没打过的同档区域也列出来（标「没打过」），方便挑地方 */
     const realmSel2 = S.set.combatRealm || 'all';
     const realmIdSel = { '炼气': 'ningqi', '筑基': 'zhuji', '金丹': 'jindan', '元婴': 'yuanying' }[realmSel2] || null;
+    const showUnvis = S.set.combatUnvis !== false;
+    const seen = new Set(visited.map(r => r.tid));
+    const unvis = [];
+    if (showUnvis) {
+      for (const [tidRaw, name] of Object.entries(S.snap.content.terr || {})) {
+        if (!tidRaw.startsWith('t_')) continue;
+        if (seen.has(tidRaw)) continue;
+        const band = (S.snap.content.terrBand || {})[tidRaw] || 0;
+        const info = bandInfo(band);
+        if (realmSel2 !== 'all' && info.realmId !== realmIdSel) continue;
+        unvis.push({
+          tid: tidRaw, band, realmId: info.realmId, realm: info.label,
+          elems: (S.snap.content.terrElem || {})[tidRaw] || [],
+          kinds: (S.snap.content.terrKinds || {})[tidRaw] || [],
+          name, kills: 0, cultH: 0, realH: 0, goodsMktH: 0, goodsNpcH: 0, perKill: 0,
+          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true, qty: {},
+        });
+      }
+      unvis.sort((a, b) => a.band - b.band || a.name.localeCompare(b.name, 'zh-CN'));
+    }
+    const rows = visited.concat(unvis);
+    const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
+    /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
     const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realmId === realmIdSel);
-    const gains = pool.filter(r => r.netMktH >= 0);
-    const losses = pool.filter(r => r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
+    const gainsVisited = pool.filter(r => !r.unvisited && r.netMktH >= 0);
+    const gains = gainsVisited.concat(pool.filter(r => r.unvisited));
+    const losses = pool.filter(r => !r.unvisited && r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
     window.__compassDropRows = pool;
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
       <span class="dim">已排除首领区</span></div>
       <div class="toolbar">
         <span class="dim">统计范围</span>
         ${Object.keys(WIN_MS).map(k => `<button class="chip ${win === k ? 'on' : ''}" data-cwin="${k}">${winLabel[k]}</button>`).join('')}
+        <button class="chip ${showUnvis ? 'on' : ''}" data-cunvis="${showUnvis ? '0' : '1'}">${showUnvis ? '☑' : '☐'} 含没打过的</button>
         <span class="dim" style="margin-left:8px">怪物境界</span>
         <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
@@ -887,7 +912,7 @@
         { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
-        { k: 'hours', t: '样本', num: true, render: r => dur(r.hours * 3600000) },
+        { k: 'hours', t: '样本', num: true, render: r => r.unvisited ? '<span class="tag">没打过</span>' : dur(r.hours * 3600000) },
       ], gains, 'combat', { by: 'netMktH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
     </div>
     ${losses.length ? `<div class="card"><div class="hd"><b>倒贴的区域（${losses.length}）</b><span class="sp"></span>
@@ -1010,7 +1035,8 @@
     save(SET_KEY, { tab: S.set.tab, priceMode: S.set.priceMode, cat: S.set.cat, slot: S.set.slot,
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
-      myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm });
+      myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm,
+      combatUnvis: S.set.combatUnvis });
   }
 
   /** 材料名：普通款直接查，品质变体（xxx_q_legendary）用「传说+基础名」拼出来 */
@@ -1329,6 +1355,8 @@
       if (snapRow) openDropModal(snapRow);
       return;
     }
+    const cuv = e.target.closest('[data-cunvis]');
+    if (cuv) { S.set.combatUnvis = cuv.dataset.cunvis === '1'; render(); return; }
     const cr = e.target.closest('[data-crealm]');
     if (cr) { S.set.combatRealm = cr.dataset.crealm; render(); return; }
     const cw = e.target.closest('[data-cwin]');
@@ -1451,6 +1479,7 @@
     if (s.myRoots) S.set.myRoots = s.myRoots;
     if (s.combatWin) S.set.combatWin = s.combatWin;
     if (s.combatRealm) S.set.combatRealm = s.combatRealm;
+    if (s.combatUnvis !== undefined) S.set.combatUnvis = s.combatUnvis;
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
