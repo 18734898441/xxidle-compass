@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.8
+// @version      1.9.9
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.8';
+  const SCRIPT_VER = '1.9.9';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -388,16 +388,102 @@
     return out;
   }
 
+  /* 洞府提醒：作物成熟 / 栏舍可收 / 鱼塘可起，提前 2 分钟先喊一声 */
+  const AB_ALERT = { warn: new Set(), fired: new Set() };
+  function checkAbodeAlerts(v) {
+    if (!v || AB_ALERT.busy) return;
+    const now = Date.now();
+    const msgs = [];
+    /* 灵田：提前 2 分钟 + 成熟 */
+    for (const p of v.plots || []) {
+      if (!p.readyAt) continue;
+      const left = p.readyAt - now;
+      if (left > 0 && left <= 120000) {
+        const k = 'pw' + p.n + p.readyAt;
+        if (!AB_ALERT.warn.has(k)) { AB_ALERT.warn.add(k); msgs.push(`灵田 ${p.n} 号 ${Math.ceil(left / 60000)} 分钟后成熟`); }
+      } else if (left <= 0) {
+        const k = 'pr' + p.n + p.readyAt;
+        if (!AB_ALERT.fired.has(k)) { AB_ALERT.fired.add(k); msgs.push(`灵田 ${p.n} 号可收（${p.crop}）`); }
+      }
+    }
+    /* 栏舍：待收 > 0，或 2 分钟内出一只 */
+    for (const [k, st] of Object.entries(v.stalls || {})) {
+      if (st.pending > 0) {
+        const key = 'st' + k + st.pending;
+        if (!AB_ALERT.fired.has(key)) { AB_ALERT.fired.add(key); msgs.push(`${st.cn} ${st.pending} 个可收`); }
+      }
+      for (const [idx, s] of (st.slots || []).entries()) {
+        if (s.nextMs != null && s.nextMs > 0 && s.nextMs <= 120000 && !s.pending) {
+          const key = 'sw' + k + idx + Math.round((now + s.nextMs) / 60000);
+          if (!AB_ALERT.warn.has(key)) { AB_ALERT.warn.add(key); msgs.push(`${st.cn} ${Math.ceil(s.nextMs / 60000)} 分钟后有产出`); }
+        }
+      }
+    }
+    /* 鱼塘：可起 */
+    const ready = (v.cages || []).filter(c => c.ready).length;
+    if (ready > 0) {
+      const key = 'cg' + ready;
+      if (!AB_ALERT.fired.has(key)) { AB_ALERT.fired.add(key); msgs.push(`鱼塘 ${ready} 篓可起`); }
+    }
+    if (!msgs.length) return;
+    AB_ALERT.busy = true;   /* 一次只弹一条，避免 11 块地同时熟刷屏 */
+    desktopNotify('洞府 · ' + (msgs.length > 3 ? msgs.length + ' 项提醒' : '提醒'),
+      msgs.slice(0, 4).join('\n'), 'abode' + msgs.join('|').slice(0, 40));
+    setTimeout(() => { AB_ALERT.busy = false; }, 2000);
+    if (AB_ALERT.fired.size > 300) AB_ALERT.fired.clear();
+    if (AB_ALERT.warn.size > 300) AB_ALERT.warn.clear();
+  }
+
   function updateAbodeCard() {
     const el = ensureAbodeEl();
     if (!WORLD.on || !S.game) { el.style.display = 'none'; return; }
-    const lines = abodeLines(S.game, AB_OPEN);
-    if (!lines.length) { el.style.display = 'none'; return; }
-    const html = '<b style="color:#e0b96b;letter-spacing:.5px">洞府</b>'
-      + `<span style="color:#8d8272;font-size:10px">${AB_OPEN ? ' ▾' : ' ▸'}</span>`
-      + lines.map(([k, v]) => `<div><span style="color:#a89880">${esc(k)}</span> ${esc(v)}</div>`).join('');
+    const v = abodeView(S.game);
+    if (!v) { el.style.display = 'none'; return; }
+    checkAbodeAlerts(v);
+
+    const now = Date.now();
+    const plots = v.plots || [];
+    const ripe = plots.filter(p => p.ripe).length;
+    const nextAt = plots.length ? Math.min.apply(null, plots.map(p => p.readyAt || Infinity)) : null;
+    const stallRows = Object.values(v.stalls || {});
+    const pending = stallRows.reduce((s, x) => s + x.pending, 0);
+    const cageReady = (v.cages || []).filter(c => c.ready).length;
+    const pj = v.project;
+
+    const dot = (color) => `<span style="width:3px;height:12px;border-radius:2px;background:${color};flex:none"></span>`;
+    const row = (color, label, value) => `<div style="display:flex;align-items:center;gap:6px;padding:1.5px 0">
+        ${dot(color)}<span style="color:#9d9078;font-size:10.5px;flex:none;min-width:34px">${label}</span>
+        <span style="color:#f4ead2;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis">${value}</span></div>`;
+
+    let body = '';
+    body += row(ripe ? '#7fd6a5' : '#8a7a58', '灵田',
+      ripe ? `<b style="color:#7fd6a5">${ripe} 块可收</b> / ${plots.length} 块`
+           : `${plots.length} 块 · 下次 ${nextAt && nextAt > now ? dur(nextAt - now) : '—'}`);
+    for (const st of stallRows) {
+      body += row(st.pending ? '#7fd6a5' : '#8a7a58', st.cn,
+        st.pending ? `<b style="color:#7fd6a5">${st.pending} 个可收</b> / ${st.slots.length} 位`
+                   : `${st.slots.length} 位 · ${st.slots[0] && st.slots[0].beast || '空'}`);
+    }
+    if ((v.cages || []).length) {
+      body += row(cageReady ? '#7fd6a5' : '#8a7a58', '鱼塘',
+        cageReady ? `<b style="color:#7fd6a5">${cageReady} 篓可起</b>` : `${v.cages.length} 篓`);
+    }
+    if (pj) {
+      body += row(pj.pct >= 1 ? '#7fd6a5' : '#d9b978', '营造',
+        `${pj.kind || '工程'} ${Math.round(pj.pct * 100)}%` + (pj.remainMs != null && pj.pct < 1 ? ` · ${dur(pj.remainMs)}` : ''));
+    }
+
+    const html = `<div style="display:flex;align-items:center;gap:5px;margin-bottom:4px">
+        <span style="font-size:13px">🌿</span>
+        <b style="color:#f0e3c0;font-size:12px;letter-spacing:.8px">洞府</b>
+        ${(ripe || pending || cageReady) ? '<span style="background:#7fd6a5;color:#16200f;font-size:9px;padding:0 4px;border-radius:6px">有可收</span>' : ''}
+        <span style="margin-left:auto;color:#6f7a68;font-size:9.5px">${AB_OPEN ? '▾' : '▸'}</span>
+      </div>
+      <div style="border-top:1px solid rgba(160,132,92,.25);padding-top:4px">${body}</div>`;
     if (el.innerHTML !== html) el.innerHTML = html;
     el.style.display = 'block';
+    el.style.borderRadius = '4px';
+    el.style.minWidth = '150px';
     /* 贴收益面板左边：面板收起/展开、拖到别处，都不会被压住 */
     const pr = panelRect();
     const right = (pr ? Math.max(12, window.innerWidth - pr.left) : 16) + 10;
