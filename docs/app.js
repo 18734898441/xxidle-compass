@@ -388,19 +388,82 @@
     </div>`;
   }
 
+  const GATHER_SKILLS = [['all', '全部'], ['herbalism', '采药'], ['woodcutting', '伐木'], ['mining', '采矿'], ['fishing', '钓鱼']];
+
+  function gatheringRows(skill) {
+    const works = S.snap.content.works || [];
+    /* 每种材料的用途数：有多少配方拿它当原料 */
+    const uses = {};
+    for (const w of works) for (const id of Object.keys(w.inputs || {})) uses[id] = (uses[id] || 0) + 1;
+    const priceRatio = (id) => (S.snap.market && (S.snap.market[id] || {}).median != null) ? 1 : 0;
+
+    return works
+      .filter(w => w.kind === 'gathering' && (skill === 'all' || w.skill === skill))
+      .map(w => {
+        const outs = Object.entries(w.outputs || {});
+        let sell = 0, mktAll = 0;
+        for (const [id, q] of outs) {
+          const p = priceOf(id);
+          if (p != null) sell += p * Number(q || 0);
+          mktAll += priceRatio(id);
+        }
+        const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
+        return {
+          ...w, outs, sell, cyclesH,
+          qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
+          profitH: sell * cyclesH,
+          xpH: (w.xp || 0) * cyclesH,
+          uses: outs.reduce((s, [id]) => s + (uses[id] || 0), 0),
+          mkt: mktAll > 0,
+          skillCn: SKILL_CN[w.skill] || w.skill,
+        };
+      })
+      .sort((a, b) => b.profitH - a.profitH);
+  }
+
   function viewGathering() {
     if (!S.snap) return emptyBox();
-    const rows = workRows('gathering');
-    return `<div class="card"><div class="hd"><b>采集 · 每小时收益</b><span class="sp"></span>
-      <span class="dim">价格口径 ${esc(modeLabel())}</span></div>
+    const sel = S.set.gatherSkill || 'all';
+    const all = gatheringRows('all');
+    const rows = sel === 'all' ? all : all.filter(r => r.skill === sel);
+    const skills = S.snap.skills || {};
+    const best = rows[0];
+    const sumCards = [['herbalism', '采药'], ['woodcutting', '伐木'], ['mining', '采矿'], ['fishing', '钓鱼']].map(([k, cn]) => {
+      const rs = all.filter(r => r.skill === k);
+      const top = rs[0];
+      return `<div class="acard" style="cursor:pointer" data-gskill="${k}">
+        <div class="kv"><span class="k">${cn}</span>
+          <span class="mono">${rs.length} 个采点</span></div>
+        <div class="net" style="font-size:16px">${top ? gold(top.profitH) : '—'}<span class="dim" style="font-size:11px"> /时（坊市）</span></div>
+        <div class="kv"><span class="k">最高点</span><span class="mono">${top ? esc(top.name) : '—'}</span></div>
+        <div class="kv"><span class="k">经验</span><span class="mono">${nf(skills[k] || 0, 0)}</span></div>
+      </div>`;
+    }).join('');
+
+    return `
+    <div class="cards" style="padding:0 0 10px 0">${sumCards}</div>
+    <div class="card"><div class="hd"><b>采集 · 每小时产出</b><span class="sp"></span>
+      <span class="dim">价格口径 ${esc(modeLabel())} · 未计等级提速与品质加成</span></div>
+      <div class="toolbar">
+        <span class="dim">技能</span>
+        ${GATHER_SKILLS.map(([k, cn]) => `<button class="chip ${sel === k ? 'on' : ''}" data-gskill="${k}">${cn}</button>`).join('')}
+        <span class="sp"></span>
+        <span class="dim">共 ${rows.length} 个采点${best ? ` · 最高 ${gold(best.profitH)}/时` : ''}</span>
+      </div>
       ${rows.length ? table([
         { k: 'name', t: '采点' },
         { k: 'skillCn', t: '技能' },
+        { k: 'level', t: '需等级', num: true, render: r => `<span class="tag">Lv.${r.level}</span>` },
         { k: 'durationMs', t: '单次', num: true, render: r => dur(r.durationMs) },
-        { k: 'sell', t: '产出价', num: true, render: r => gold(r.sell) },
+        { k: 'outs', t: '产出', raw: r => r.outs.map(([id, q]) => id + '×' + q).join(','), render: r =>
+            r.outs.map(([id, q]) => `<span class="tag ${r.mkt ? 'good' : ''}">${esc(materialName(id))} ×${q}</span>`).join(' ')
+            + `<div class="dim" style="font-size:11px">单件 ${r.outs.map(([id]) => { const p = priceOf(id); return p != null ? gold(p) : '—'; }).join(' / ')}</div>` },
+        { k: 'qtyH', t: '件/时', num: true, render: r => nf(r.qtyH, 1) },
         { k: 'profitH', t: '灵石/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
         { k: 'xpH', t: '经验/时', num: true, render: r => nf(r.xpH, 0) },
-      ], rows, 'gather') : '<div class="bd dim">内容表里没有采集类工作</div>'}
+        { k: 'eff', t: '灵石/经验', num: true, raw: r => r.xpH ? r.profitH / r.xpH : 0, render: r => r.xpH ? nf(r.profitH / r.xpH, 1) : '—' },
+        { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
+      ], rows, 'gather', { by: 'profitH', dir: -1 }) : '<div class="bd dim">没有采点数据</div>'}
     </div>`;
   }
 
@@ -1578,6 +1641,8 @@
       if (snapRow) openDropModal(snapRow);
       return;
     }
+    const gsk = e.target.closest('[data-gskill]');
+    if (gsk) { S.set.gatherSkill = gsk.dataset.gskill; render(); return; }
     const cuv = e.target.closest('[data-cunvis]');
     if (cuv) { S.set.combatUnvis = cuv.dataset.cunvis === '1'; render(); return; }
     const cr = e.target.closest('[data-crealm]');
