@@ -1393,7 +1393,6 @@
         { k: 'feesH', t: '驿柜费/时', num: true, render: r => r.feesH
             ? `<span class="down" title="储物袋满后经驿柜中转物品：筑基 20 / 金丹 50 灵石·趟">${gold(r.feesH)}</span>`
             : '<span class="dim">—</span>' },
-        { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => r.unvisited
