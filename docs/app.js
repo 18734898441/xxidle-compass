@@ -11,10 +11,11 @@
   const HIST_KEY = 'compass-pricehist-v1';
   const SET_KEY = 'compass-settings-v1';
   const TAX = 0.03;
+  const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝']];
 
   const S = {
     snap: null, hist: [],
-    set: { tab: 'overview', priceMode: 'market', sort: {}, q: '', cat: 'all', slot: 'all' },
+    set: { tab: 'overview', priceMode: 'market', sort: {}, q: '', cat: 'all', slot: 'all', theme: 'gold' },
     sync: 'idle', syncMsg: '',
   };
 
@@ -1139,7 +1140,7 @@
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm,
-      combatUnvis: S.set.combatUnvis });
+      combatUnvis: S.set.combatUnvis, theme: S.set.theme });
   }
 
   /** 材料名：普通款直接查，品质变体（xxx_q_legendary）用「传说+基础名」拼出来 */
@@ -1429,6 +1430,37 @@
     });
   }
 
+  /* ---------------- 风格切换 ---------------- */
+  function applyTheme() {
+    const th = S.set.theme || 'gold';
+    document.documentElement.dataset.theme = th;
+  }
+
+  function openThemeMenu() {
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" style="width:min(380px,92vw)">
+      <div class="hd">配色风格</div>
+      <div class="bd">
+        ${THEMES.map(([k, n]) => `<button class="chip ${S.set.theme === k ? 'on' : ''}" data-theme-pick="${k}"
+          style="margin:3px 4px 3px 0;padding:4px 12px">${n}</button>`).join('')}
+        <div class="dim" style="margin-top:10px;font-size:11px">只改颜色，不改布局与数据；选择会记住。</div>
+      </div>
+      <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
+    </div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener('click', (e) => {
+      if (e.target === bg || e.target.closest('[data-close]')) { bg.remove(); return; }
+      const b = e.target.closest('[data-theme-pick]');
+      if (b) {
+        S.set.theme = b.dataset.themePick;
+        applyTheme();
+        bg.remove();
+        render();
+      }
+    });
+  }
+
   /* ---------------- 价格口径弹窗 ---------------- */
   function openPriceModal() {
     const bg = document.createElement('div');
@@ -1495,6 +1527,8 @@
       S.set.sort[id] = cur.by === k ? { by: k, dir: -cur.dir } : { by: k, dir: -1 };
       render(); return;
     }
+    const th2 = e.target.closest('#btnTheme');
+    if (th2) { openThemeMenu(); return; }
     const id = e.target.closest('#btnSync,#btnSync2,#btnPrice,#btnImport,#btnInstall,#btnClear');
     if (!id) return;
     if (['btnSync', 'btnSync2'].includes(id.id)) requestSync();
@@ -1583,6 +1617,8 @@
     if (s.combatWin) S.set.combatWin = s.combatWin;
     if (s.combatRealm) S.set.combatRealm = s.combatRealm;
     if (s.combatUnvis !== undefined) S.set.combatUnvis = s.combatUnvis;
+    if (s.theme) S.set.theme = s.theme;
+    applyTheme();
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
     if (cached) { try { S.snap = normSnapshot(cached); } catch { } }
