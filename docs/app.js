@@ -11,7 +11,7 @@
   const HIST_KEY = 'compass-pricehist-v1';
   const SET_KEY = 'compass-settings-v1';
   const TAX = 0.03;
-  const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝'], ['paper', '宣纸']];
+  const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝'], ['paper', '宣纸'], ['tianji', '天机']];
   const LAYOUTS = [['table', '表格'], ['card', '卡片']];
   const COLS = [['normal', '标准'], ['minimal', '极简']];
   const DENSITY = [['normal', '标准'], ['compact', '紧凑']];
@@ -258,9 +258,11 @@
     data: ['数据', '同步、导入与价格历史', viewData],
   };
   const NAV_META = [
-    ['overview', '总览', '◈'], ['market', '行情', '↗'], ['crafting', '制作', '⚗'],
-    ['gathering', '采集', '⛏'], ['gear', '装备大全', '⚔'], ['loadout', '配装', '⌘'],
-    ['abode', '洞府', '🌿'], ['combat', '战斗', '✧'], ['data', '数据', '▤'],
+    ['overview', '总览', '◈', '角色与收益概览'], ['market', '行情', '↗', '坊市价格与利润'],
+    ['crafting', '制作', '⚗', '丹器符阵利润'], ['gathering', '采集', '⛏', '采集与种植收益'],
+    ['gear', '装备大全', '⚔', '属性 · 配方 · 掉落'], ['loadout', '配装', '⌘', '评分与套装'],
+    ['abode', '洞府', '🌿', '灵田 · 栏舍 · 营造'], ['combat', '战斗', '✧', '狩猎区域排行'],
+    ['data', '数据', '▤', '导入与价格历史'],
   ];
 
   function emptyBox() {
@@ -1161,8 +1163,9 @@
 
   /* ---------------- 侧栏 ---------------- */
   function renderSide() {
-    document.getElementById('nav').innerHTML = `<div class="grp">计算台</div>` + NAV_META.map(([k, t, ic]) =>
-      `<a data-tab="${k}" class="${S.set.tab === k ? 'on' : ''}"><span class="ic">${ic}</span>${t}</a>`).join('');
+    document.getElementById('nav').innerHTML = `<div class="grp">计算台</div>` + NAV_META.map(([k, t, ic, sub]) =>
+      `<a data-tab="${k}" class="${S.set.tab === k ? 'on' : ''}" title="${sub}"><span class="ic">${ic}</span>
+        <span class="nw"><span class="nw1">${t}</span><span class="nw2">${sub}</span></span></a>`).join('');
 
     const a = S.snap && S.snap.account;
     document.getElementById('char').innerHTML = `<div class="charcard">
