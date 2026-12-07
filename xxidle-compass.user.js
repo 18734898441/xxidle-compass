@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.10.0
+// @version      1.10.1
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.10.0';
+  const SCRIPT_VER = '1.10.1';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -234,33 +234,7 @@
   let AB_OPEN = (() => { try { return localStorage.getItem('xl_abode_open') === '1'; } catch { return false; } })();
   const CAGE_GROW_MS = 48 * 3600000;      /* 鱼篓 48 小时长成（当季 36，取长的那个更稳） */
 
-  function ensureAbodeEl() {
-    if (abodeEl && abodeEl.isConnected) {
-      const gr = document.querySelector('.game');
-      if (gr && abodeEl.parentElement !== gr) gr.appendChild(abodeEl);
-      return abodeEl;
-    }
-    abodeEl = document.createElement('div');
-    abodeEl.id = '__xl_abode_hud';
-    /* 挂进 .game（z-index 90）：游戏窗口(100)/遮罩(101) 会自然把它压住，不会浮在坊市上面 */
-    abodeEl.style.cssText = 'position:fixed;z-index:90;pointer-events:auto;cursor:pointer;user-select:none;display:none;'
-      + 'font:11px/16px "Noto Serif SC","Microsoft YaHei",serif;padding:5px 9px;'
-      + 'background:rgba(20,16,12,.86);border:1px solid rgba(160,132,92,.5);border-radius:2px;'
-      + 'color:#f3ead8;white-space:nowrap;box-sizing:border-box;box-shadow:0 6px 20px #0007';
-    /* 点一下展开完整清单（再点收起）：只改我们自己这块的显示，不碰游戏 */
-    bindAbodeDrag(abodeEl);
-    abodeEl.addEventListener('click', (e) => {
-      e.preventDefault(); e.stopPropagation();
-      if (abJustDragged) return;
-      AB_OPEN = !AB_OPEN;
-      try { localStorage.setItem('xl_abode_open', AB_OPEN ? '1' : '0'); } catch { }
-      updateAbodeCard();
-    }, true);
-    (document.querySelector('.game') || document.body).appendChild(abodeEl);
-    return abodeEl;
-  }
-
-  /* 洞府结构化数据：给数据站用（和上面的浮标同一套口径） */
+  /* 洞府结构化数据：给数据站用（和原来的浮标同一套口径） */
   function abodeView(g) {
     const a = g && g.abode;
     if (!a) return null;
@@ -281,7 +255,6 @@
         const laid = x.at == null ? 0 : Math.min(4, Math.max(0, Math.floor((now - x.at - r.grow) / r.every))) + fed;
         const pending = Math.max(0, laid - (x.taken || 0));
         let nextAt = x.at == null ? null : x.at + r.grow + laid * r.every;
-        /* 已经过点就往后推，直到下一次真的会产出 */
         while (nextAt != null && nextAt <= now) nextAt += r.every;
         return { beast: x.beast ? zhName(x.beast) : '', pending, nextMs: nextAt ? Math.max(0, nextAt - now) : null };
       });
@@ -311,83 +284,6 @@
       facilities: { qiArray: a.qiArray || 0, pond: a.pond || 0, barns: a.barns || {}, stations: a.stations || {}, soil: a.soil || {} },
       disaster: a.disaster || null,
     };
-  }
-
-  function abodeLines(g, open) {
-    const a = g && g.abode;
-    if (!a) return [];
-    const now = Date.now(), out = [];
-    const BARN = { coop: { grow: 4 * 3600000, every: 2 * 3600000 }, byre: { grow: 8 * 3600000, every: 4 * 3600000 } };
-
-    /* 灵田 */
-    const plots = (a.plots || []).filter(p => p && p.crop);
-    const ripe = plots.filter(p => p.readyAt <= now).length;
-    const nextRipe = plots.length ? Math.min.apply(null, plots.map(p => p.readyAt || Infinity)) : null;
-    if (open) {
-      if (plots.length) {
-        const c = plots[0];
-        out.push(['灵田', plots.length + ' 块 · ' + zhName(c.crop) + ' 第 ' + nf(c.rounds || 1) + ' 轮 · 可收 ' + ripe
-          + (ripe ? '' : ' · 最近 ' + dur((nextRipe || now) - now))]);
-      } else out.push(['灵田', '空地 ' + (a.plots || []).length + ' 块']);
-    } else if (ripe) out.push(['灵田', ripe + ' 块可收']);
-    else if (plots.length) out.push(['灵田', '下次 ' + dur((nextRipe || now) - now)]);
-
-    /* 栏舍：待收按客户端 Dy()（产出生效 − 已收），未满产的给「下一只」时间 */
-    for (const k of Object.keys(BARN_CN)) {
-      const arr = (a.stalls || {})[k] || [];
-      if (!arr.length) continue;
-      const r = BARN[k];
-      let wait = 0, nextAt = null;
-      const cnt = {};
-      for (const x of arr) {
-        if (x.beast) cnt[zhName(x.beast)] = (cnt[zhName(x.beast)] || 0) + 1;
-        if (x.at == null) continue;
-        const fed = Array.isArray(x.fed) ? x.fed.length : 0;
-        const laid = Math.min(4, Math.max(0, Math.floor((now - x.at - r.grow) / r.every))) + fed;
-        const w = Math.max(0, laid - (x.taken || 0));
-        wait += w;
-        if (!w) { const t2 = x.at + r.grow + laid * r.every; if (nextAt == null || t2 < nextAt) nextAt = t2; }
-      }
-      const names = Object.keys(cnt).map(n => n + '×' + cnt[n]).join(' ') || '空栏';
-      if (open) {
-        out.push([BARN_CN[k], arr.length + ' 位 · ' + names + ' · ' + (wait ? '待收 ' + wait : '生长中')
-          + (nextAt ? ' · 下一只 ' + dur(nextAt - now) : '')]);
-      } else if (wait) out.push([BARN_CN[k], wait + ' 个可收']);
-    }
-
-    /* 鱼塘 */
-    const cages = a.cages || [];
-    if (cages.length) {
-      const done = cages.filter(c => c.at && now >= c.at + CAGE_GROW_MS).length;
-      if (open) {
-        const first = Math.min.apply(null, cages.map(c => (c.at || now) + CAGE_GROW_MS));
-        const cnt = {};
-        for (const c of cages) if (c.fish) cnt[zhName(c.fish)] = (cnt[zhName(c.fish)] || 0) + 1;
-        out.push(['鱼塘', cages.length + ' 篓 · ' + (Object.keys(cnt).map(n => n + '×' + cnt[n]).join(' ') || '空篓')
-          + (done ? ' · ' + done + ' 篓可起' : ' · 最早 ' + dur(first - now))]);
-      } else if (done) out.push(['鱼塘', done + ' 篓可起']);
-    }
-
-    /* 营造 */
-    const pj = a.project;
-    if (pj) {
-      const total = (pj.hours || 0) * 3600000;
-      const end = pj.startedAt ? pj.startedAt + total : null;
-      const pct = end && total > 0 ? Math.max(0, Math.min(1, (now - pj.startedAt) / total)) : 0;
-      const kind = projKind(pj);
-      out.push(['营造', (PROJ_CN[kind] || '工程') + ' · ' + projTarget(pj, kind)
-        + (end ? ' ' + Math.round(pct * 100) + '% · ' + (now >= end ? '已完工' : '剩 ' + dur(end - now)) : ' · 待开工')]);
-      if (open) {
-        const need = pj.items || {}, got = pj.delivered || {};
-        const mats = Object.keys(need).map(id => {
-          const have = Number(got[id] || 0), want = need[id];
-          return zhName(id) + ' ' + nf(have) + '/' + nf(want) + (have < want ? '（欠 ' + nf(want - have) + '）' : '');
-        });
-        if (mats.length) out.push(['材料', mats.join(' · ')]);
-        if (pj.stones) out.push(['灵石', gold(pj.stones)]);
-      }
-    }
-    return out;
   }
 
   /* 洞府提醒：作物成熟 / 栏舍可收 / 鱼塘可起，提前 2 分钟先喊一声 */
@@ -436,111 +332,11 @@
     if (AB_ALERT.warn.size > 300) AB_ALERT.warn.clear();
   }
 
+  /* 洞府浮标已下线：只保留「成熟/产出」提醒，不再在游戏里画卡片 */
   function updateAbodeCard() {
-    const el = ensureAbodeEl();
-    if (!WORLD.on || !S.game) { el.style.display = 'none'; return; }
+    if (!WORLD.on || !S.game) return;
     const v = abodeView(S.game);
-    if (!v) { el.style.display = 'none'; return; }
-    checkAbodeAlerts(v);
-
-    const now = Date.now();
-    const plots = v.plots || [];
-    const ripe = plots.filter(p => p.ripe).length;
-    const nextAt = plots.length ? Math.min.apply(null, plots.map(p => p.readyAt || Infinity)) : null;
-    const stallRows = Object.values(v.stalls || {});
-    const pending = stallRows.reduce((s, x) => s + x.pending, 0);
-    const cageReady = (v.cages || []).filter(c => c.ready).length;
-    const pj = v.project;
-
-    const dot = (color) => `<span style="width:3px;height:12px;border-radius:2px;background:${color};flex:none"></span>`;
-    const row = (color, label, value) => `<div style="display:flex;align-items:center;gap:6px;padding:1.5px 0">
-        ${dot(color)}<span style="color:#9d9078;font-size:10.5px;flex:none;min-width:34px">${label}</span>
-        <span style="color:#f4ead2;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis">${value}</span></div>`;
-
-    let body = '';
-    body += row(ripe ? '#7fd6a5' : '#8a7a58', '灵田',
-      ripe ? `<b style="color:#7fd6a5">${ripe} 块可收</b> / ${plots.length} 块`
-           : `${plots.length} 块 · 下次 ${nextAt && nextAt > now ? dur(nextAt - now) : '—'}`);
-    for (const st of stallRows) {
-      body += row(st.pending ? '#7fd6a5' : '#8a7a58', st.cn,
-        st.pending ? `<b style="color:#7fd6a5">${st.pending} 个可收</b> / ${st.slots.length} 位`
-                   : `${st.slots.length} 位 · ${st.slots[0] && st.slots[0].beast || '空'}`);
-    }
-    if ((v.cages || []).length) {
-      body += row(cageReady ? '#7fd6a5' : '#8a7a58', '鱼塘',
-        cageReady ? `<b style="color:#7fd6a5">${cageReady} 篓可起</b>` : `${v.cages.length} 篓`);
-    }
-    if (pj) {
-      body += row(pj.pct >= 1 ? '#7fd6a5' : '#d9b978', '营造',
-        `${pj.kind || '工程'} ${Math.round(pj.pct * 100)}%` + (pj.remainMs != null && pj.pct < 1 ? ` · ${dur(pj.remainMs)}` : ''));
-    }
-
-    const html = `<div style="display:flex;align-items:center;gap:5px;margin-bottom:4px">
-        <span style="font-size:13px">🌿</span>
-        <b style="color:#f0e3c0;font-size:12px;letter-spacing:.8px">洞府</b>
-        ${(ripe || pending || cageReady) ? '<span style="background:#7fd6a5;color:#16200f;font-size:9px;padding:0 4px;border-radius:6px">有可收</span>' : ''}
-        <span style="margin-left:auto;color:#6f7a68;font-size:9.5px">${AB_OPEN ? '▾' : '▸'}</span>
-      </div>
-      <div style="border-top:1px solid rgba(160,132,92,.25);padding-top:4px">${body}</div>`;
-    if (el.innerHTML !== html) el.innerHTML = html;
-    el.style.display = 'block';
-    el.style.borderRadius = '4px';
-    el.style.minWidth = '150px';
-    el.style.whiteSpace = 'normal';
-    /* 位置由玩家自己拖：只在第一次出现时落位，之后不再跟着收益面板动 */
-    if (!el.dataset.placed) { placeAbodeEl(el); el.dataset.placed = '1'; }
-  }
-
-  /* ---------- 洞府浮标：自由拖动 + 记住位置 ---------- */
-  const ABPOS_KEY = 'xl_abode_pos';
-  let abDrag = null, abJustDragged = false;
-
-  function placeAbodeEl(el) {
-    let pos = null;
-    try { pos = JSON.parse(localStorage.getItem(ABPOS_KEY) || 'null'); } catch { }
-    if (!pos) pos = { left: 16, top: 180 };          /* 默认落在左边，不压角色卡/日程 */
-    const left = Math.max(0, Math.min(window.innerWidth - 80, pos.left));
-    const top = Math.max(0, Math.min(window.innerHeight - 40, pos.top));
-    el.style.left = Math.round(left) + 'px';
-    el.style.top = Math.round(top) + 'px';
-    el.style.right = 'auto';
-  }
-
-  function bindAbodeDrag(el) {
-    el.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
-      const r = el.getBoundingClientRect();
-      abDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false, left0: r.left, top0: r.top };
-      e.preventDefault();
-    });
-    document.addEventListener('mousemove', (e) => {
-      if (!abDrag) return;
-      const nx = e.clientX - abDrag.dx, ny = e.clientY - abDrag.dy;
-      if (Math.abs(nx - abDrag.left0) > 3 || Math.abs(ny - abDrag.top0) > 3) abDrag.moved = true;
-      el.style.left = Math.round(nx) + 'px';
-      el.style.top = Math.round(ny) + 'px';
-      el.style.right = 'auto';
-    });
-    document.addEventListener('mouseup', () => {
-      if (!abDrag) return;
-      const moved = abDrag.moved;
-      abDrag = null;
-      if (moved) {
-        abJustDragged = true;
-        setTimeout(() => { abJustDragged = false; }, 240);
-        try {
-          localStorage.setItem(ABPOS_KEY, JSON.stringify({
-            left: Math.max(0, Math.min(window.innerWidth - 80, parseFloat(el.style.left) || 0)),
-            top: Math.max(0, Math.min(window.innerHeight - 40, parseFloat(el.style.top) || 0)),
-          }));
-        } catch { }
-      }
-    });
-    window.addEventListener('resize', () => {
-      const l = parseFloat(el.style.left) || 0, tp = parseFloat(el.style.top) || 0;
-      el.style.left = Math.max(0, Math.min(window.innerWidth - 80, l)) + 'px';
-      el.style.top = Math.max(0, Math.min(window.innerHeight - 40, tp)) + 'px';
-    });
+    if (v) checkAbodeAlerts(v);
   }
 
   let reqSeed = 900000000 + Math.floor(Math.random() * 90000000);
@@ -4893,7 +4689,7 @@
     updateActCard();                     /* 右侧作业浮卡：只在干活时出现 */
     setInterval(updateActCard, 1000);
     updateAbodeCard();                   /* 右上角洞府浮标：有收获 / 在营造时才出现 */
-    setInterval(updateAbodeCard, 1000);
+    setInterval(updateAbodeCard, 5000);
     /* 排障用：控制台敲 __xlAct() 就能看到「在不在游戏里 / 有没有在干活 / 卡片记的什么位置」 */
     W.__xlAct = () => ({
       world: WORLD.on, game: !!S.game, boot: !!document.querySelector('section.entry-loading'),
