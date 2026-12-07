@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.9
+// @version      1.10.0
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.9';
+  const SCRIPT_VER = '1.10.0';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -248,8 +248,10 @@
       + 'background:rgba(20,16,12,.86);border:1px solid rgba(160,132,92,.5);border-radius:2px;'
       + 'color:#f3ead8;white-space:nowrap;box-sizing:border-box;box-shadow:0 6px 20px #0007';
     /* 点一下展开完整清单（再点收起）：只改我们自己这块的显示，不碰游戏 */
+    bindAbodeDrag(abodeEl);
     abodeEl.addEventListener('click', (e) => {
       e.preventDefault(); e.stopPropagation();
+      if (abJustDragged) return;
       AB_OPEN = !AB_OPEN;
       try { localStorage.setItem('xl_abode_open', AB_OPEN ? '1' : '0'); } catch { }
       updateAbodeCard();
@@ -484,14 +486,61 @@
     el.style.display = 'block';
     el.style.borderRadius = '4px';
     el.style.minWidth = '150px';
-    /* 贴收益面板左边：面板收起/展开、拖到别处，都不会被压住 */
-    const pr = panelRect();
-    const right = (pr ? Math.max(12, window.innerWidth - pr.left) : 16) + 10;
-    el.style.right = Math.round(right) + 'px';
-    el.style.top = '56px';
-    const maxW = Math.max(200, window.innerWidth - right - 20);
-    el.style.maxWidth = maxW + 'px';
     el.style.whiteSpace = 'normal';
+    /* 位置由玩家自己拖：只在第一次出现时落位，之后不再跟着收益面板动 */
+    if (!el.dataset.placed) { placeAbodeEl(el); el.dataset.placed = '1'; }
+  }
+
+  /* ---------- 洞府浮标：自由拖动 + 记住位置 ---------- */
+  const ABPOS_KEY = 'xl_abode_pos';
+  let abDrag = null, abJustDragged = false;
+
+  function placeAbodeEl(el) {
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(ABPOS_KEY) || 'null'); } catch { }
+    if (!pos) pos = { left: 16, top: 180 };          /* 默认落在左边，不压角色卡/日程 */
+    const left = Math.max(0, Math.min(window.innerWidth - 80, pos.left));
+    const top = Math.max(0, Math.min(window.innerHeight - 40, pos.top));
+    el.style.left = Math.round(left) + 'px';
+    el.style.top = Math.round(top) + 'px';
+    el.style.right = 'auto';
+  }
+
+  function bindAbodeDrag(el) {
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const r = el.getBoundingClientRect();
+      abDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false, left0: r.left, top0: r.top };
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!abDrag) return;
+      const nx = e.clientX - abDrag.dx, ny = e.clientY - abDrag.dy;
+      if (Math.abs(nx - abDrag.left0) > 3 || Math.abs(ny - abDrag.top0) > 3) abDrag.moved = true;
+      el.style.left = Math.round(nx) + 'px';
+      el.style.top = Math.round(ny) + 'px';
+      el.style.right = 'auto';
+    });
+    document.addEventListener('mouseup', () => {
+      if (!abDrag) return;
+      const moved = abDrag.moved;
+      abDrag = null;
+      if (moved) {
+        abJustDragged = true;
+        setTimeout(() => { abJustDragged = false; }, 240);
+        try {
+          localStorage.setItem(ABPOS_KEY, JSON.stringify({
+            left: Math.max(0, Math.min(window.innerWidth - 80, parseFloat(el.style.left) || 0)),
+            top: Math.max(0, Math.min(window.innerHeight - 40, parseFloat(el.style.top) || 0)),
+          }));
+        } catch { }
+      }
+    });
+    window.addEventListener('resize', () => {
+      const l = parseFloat(el.style.left) || 0, tp = parseFloat(el.style.top) || 0;
+      el.style.left = Math.max(0, Math.min(window.innerWidth - 80, l)) + 'px';
+      el.style.top = Math.max(0, Math.min(window.innerHeight - 40, tp)) + 'px';
+    });
   }
 
   let reqSeed = 900000000 + Math.floor(Math.random() * 90000000);
