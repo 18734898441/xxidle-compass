@@ -683,13 +683,13 @@
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
         const myLv = skillLevel(sk[w.skill] || 0);
         const f = fac[w.skill] || null;
+        /* 正在干这一趟的话，用实测速率（含等级提速/工具/月卡经验） */
+        const rt = (S.snap.rate && S.snap.rate.workId === w.id) ? S.snap.rate : null;
         const ws = wstat[w.id] || null;
         const wsH = ws && ws.ms >= 2 * 60000 ? ws.ms / 3600000 : 0;
         /* 正在采的那一趟直接用它的实际驿柜费，其余按历史同作业均值 */
         const feeH = rt && rt.feesPerH != null ? rt.feesPerH : (wsH ? ws.fees / wsH : null);
         const costH = wsH ? ws.cost / wsH : null;
-        /* 正在干这一趟的话，用实测速率（含等级提速/工具/月卡经验） */
-        const rt = (S.snap.rate && S.snap.rate.workId === w.id) ? S.snap.rate : null;
         let realQtyH = null, realSellH = null;
         if (rt) {
           realQtyH = 0; realSellH = 0;
