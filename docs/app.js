@@ -1426,7 +1426,9 @@
     const losses = pool.filter(r => !r.unvisited && r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
     window.__compassDropRows = pool;
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">已排除首领区 · 每区各取最新一段</span></div>
+      <span class="dim">已排除首领区 · 每区各取最新一段</span>
+      ${Object.keys((S.snap && S.snap.market) || {}).length ? '' : '<span class="tag down" style="margin-left:8px">没有坊市行情 · 请在游戏里开一次坊市再同步</span>'}
+      </div>
       <div class="toolbar">
         <span class="dim">口径</span>
         <button class="chip on" title="每个区域各取自己最新的一段">最近一次</button>
@@ -1464,7 +1466,7 @@
         { k: 'realH', t: '灵石/时（掉落）', num: true, render: r => `<span class="up">${gold(r.realH)}</span>` },
         { k: 'perKill', t: '灵石/杀', num: true, render: r => nf(r.perKill, 1) },
         { k: 'goodsMktH', t: '物品·坊市/时', num: true, render: r => {
-            if (!r.mktCover) return '<span class="dim">无成交</span>';
+            if (!r.mktCover) return `<span class="dim" title="这份快照里没有这些物品的坊市行情">无行情</span>`;
             return `<span class="dim">${gold(r.goodsMktH)}</span>` + (r.mktCover < 0.5 ? ' <span class="tag">部分</span>' : '');
           } },
         { k: 'goodsNpcH', t: '物品·NPC/时', num: true, render: r => `<span class="dim">${gold(r.goodsNpcH)}</span>` },
