@@ -643,7 +643,7 @@
           ${r.realm ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)}</span>` : ''}
           ${elems}${counter && (r.elems || []).includes(counter) ? ' <span class="tag good">克制</span>' : ''}
         </div>
-        ${r.unvisited ? '<div class="dim" style="font-size:11.5px">还没打过，去一次就有数据</div>' : `
+        ${r.unvisited ? `<div class="dim" style="font-size:11.5px">${r.ever ? '这个时间范围里没有样本（换「全部」看看历史）' : '还没打过，去一次就有数据'}</div>` : `
           <div class="net ${r.netMktH >= 0 ? '' : 'neg'}">${gold(r.netMktH)}<span class="dim" style="font-size:11px"> /时（坊市）</span></div>
           <div class="kv"><span class="k">卖 NPC</span><span class="mono">${gold(r.netNpcH)}</span></div>
           <div class="kv"><span class="k">灵石掉落</span><span class="mono">${gold(r.realH)}</span></div>
@@ -759,19 +759,33 @@
   function viewCombat() {
     if (!S.snap) return emptyBox();
     const win = S.set.combatWin || '3d';
-    /* 'last' = 每个区域只取「最近一段」，哪怕只有 1 分钟也照算（游戏收获记录就是按段给的） */
-    const WIN_MS = { last: 0, all: 0, '7d': 7 * 864e5, '3d': 3 * 864e5, '24h': 864e5, '6h': 6 * 36e5, '1h': 36e5 };
+    /* 时间范围：
+       current = 当前这一挂（最后一段，真正在打的）
+       today / yesterday = 按本地 0 点切日
+       24h/3d/7d/all = 从现在往回推 */
     const ref = S.snap.at || Date.now();
-    const cutoff = WIN_MS[win] ? ref - WIN_MS[win] : 0;
+    const dayStart = new Date(ref); dayStart.setHours(0, 0, 0, 0);
+    const DS = dayStart.getTime();
+    const WIN_MS = { current: 0, today: 0, yesterday: 0, '24h': 864e5, '3d': 3 * 864e5, '7d': 7 * 864e5, all: 0 };
+    let winFrom = 0, winTo = Infinity;
+    if (win === 'today') winFrom = DS;
+    else if (win === 'yesterday') { winFrom = DS - 864e5; winTo = DS; }
+    else if (WIN_MS[win]) winFrom = ref - WIN_MS[win];
     const lastSeg = new Map();
-    if (win === 'last') {
+    if (win === 'current') {
+      /* 当前这一挂 = toAt 最新的那段（且必须是最近 6 小时内的，免得挂着旧数据冒充当前） */
+      let best = null;
       for (const e of S.snap.history) {
         if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) continue;
         if ((e.toAt || 0) - (e.fromAt || 0) <= 0) continue;
-        const cur = lastSeg.get(e.workId);
-        if (!cur || (e.toAt || 0) > (cur.toAt || 0)) lastSeg.set(e.workId, e);
+        if ((e.toAt || 0) < ref - 6 * 36e5) continue;
+        if (!best || (e.toAt || 0) > (best.toAt || 0)) best = e;
       }
+      if (best) lastSeg.set(best.workId, best);
+      winFrom = (best && best.fromAt) || 0;
+      winTo = (best && best.toAt) || 0;
     }
+    const cutoff = winFrom;
     /* 传送费归属：一笔传送费记到它之后最近开始的那段狩猎上（传送→跑路→开打） */
     const feeByWork = {};
     const tpFees = (S.snap.tpFees || []).filter(f => f && f.fee > 0);
@@ -800,12 +814,21 @@
     const isQualVar = (id) => QUAL_RE.test(baseOf(id));
     const isUniv = (id) => UNIVERSAL_RE.test(baseOf(id)) || isEssence(id);
 
+    /* 曾经打过（不限于当前窗口），用来区分「本范围无数据」和「从没打过」 */
+    const everHunted = new Set();
+    for (const e of S.snap.history) {
+      if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) continue;
+      if ((e.toAt || 0) - (e.fromAt || 0) > 0) everHunted.add(e.workId.replace(/^hunt_/, ''));
+    }
+
     const scope = S.snap.history.filter(e => {
       if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) return false;
-      if (cutoff && (e.toAt || 0) < cutoff) return false;
-      if (win === 'last' && lastSeg.get(e.workId) !== e) return false;
-      const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
-      if (wall < 60000 && win !== 'last') return false;
+      if (win === 'current') return lastSeg.get(e.workId) === e;
+      const from = e.fromAt || 0, to = e.toAt || 0;
+      if (winFrom && to < winFrom) return false;
+      if (winTo !== Infinity && from >= winTo) return false;
+      const wall = Math.max(0, to - from);
+      if (wall < 60000 && win !== 'all') return false;   /* 全部：再短的段也算，别留空档 */
       return true;
     });
 
@@ -990,13 +1013,14 @@
           elems: (S.snap.content.terrElem || {})[tidRaw] || [],
           kinds: (S.snap.content.terrKinds || {})[tidRaw] || [],
           name, kills: 0, cultH: 0, realH: 0, goodsMktH: 0, goodsNpcH: 0, perKill: 0,
-          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true, qty: {},
+          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true,
+          ever: everHunted.has(tidRaw), qty: {},
         });
       }
-      unvis.sort((a, b) => a.band - b.band || a.name.localeCompare(b.name, 'zh-CN'));
+      unvis.sort((a, b) => (b.ever ? 1 : 0) - (a.ever ? 1 : 0) || a.band - b.band || a.name.localeCompare(b.name, 'zh-CN'));
     }
     const rows = visited.concat(unvis);
-    const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
+    const winLabel = { current: '当前一段', today: '今天', yesterday: '昨天', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
     /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
     const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realmId === realmIdSel);
     const gainsVisited = pool.filter(r => !r.unvisited && r.netMktH >= 0);
@@ -1019,7 +1043,9 @@
         { k: 'band', t: '境界', render: r => r.realm ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)}</span>` : '<span class="dim">—</span>' },
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
-        { k: 'hours', t: '样本', num: true, render: r => r.unvisited ? '<span class="tag">没打过</span>' : dur(r.hours * 3600000) },
+        { k: 'hours', t: '样本', num: true, render: r => r.unvisited
+            ? `<span class="tag ${r.ever ? '' : 'dim'}">${r.ever ? '本范围无' : '没打过'}</span>`
+            : dur(r.hours * 3600000) },
       ] : [
         { k: 'name', t: '区域', render: r => {
             const spawn = r.kinds.length ? ` · 刷：${r.kinds.map(k => k[0] + (k[3] ? '×' + k[3] : '')).join('、')}` : '';
@@ -1048,7 +1074,9 @@
         { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
-        { k: 'hours', t: '样本', num: true, render: r => r.unvisited ? '<span class="tag">没打过</span>' : dur(r.hours * 3600000) },
+        { k: 'hours', t: '样本', num: true, render: r => r.unvisited
+            ? `<span class="tag ${r.ever ? '' : 'dim'}">${r.ever ? '本范围无' : '没打过'}</span>`
+            : dur(r.hours * 3600000) },
       ], gains, 'combat', { by: 'netMktH', dir: -1 })) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
     </div>
 
