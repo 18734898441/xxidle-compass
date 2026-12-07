@@ -387,6 +387,73 @@
     return out;
   }
 
+  /* 每种材料由哪个配方产出（挑材料最少的那条，避免绕远路） */
+  function producerOf(itemId) {
+    if (S.snap.__prod) return S.snap.__prod[itemId] || null;
+    const map = {};
+    for (const w of S.snap.content.works || []) {
+      if (w.kind === 'combat') continue;
+      for (const id of Object.keys(w.outputs || {})) {
+        const base = String(id).split('~')[0];
+        const cur = map[base];
+        const n = Object.keys(w.inputs || {}).length;
+        if (!cur || n < Object.keys(cur.inputs || {}).length) map[base] = w;
+      }
+    }
+    S.snap.__prod = map;
+    return map[itemId] || null;
+  }
+
+  /* 递归溯源：能自采就算 0 成本，否则比较「买」和「自己做」取便宜的那条 */
+  function costTree(itemId, qty, depth, seen) {
+    depth = depth || 0; seen = seen || new Set();
+    const base = String(itemId).split('~')[0];
+    const gsrc = (gatherSourceIndex()[base] || [])[0];
+    const unitBuy = priceOf(itemId) != null ? priceOf(itemId) : priceOf(base);
+    const nm = materialName(itemId);
+    if (gsrc) {
+      return { id: itemId, name: nm, qty, kind: 'gather', src: gsrc, cost: 0, selfOk: true, children: [] };
+    }
+    const prod = producerOf(base);
+    if (prod && depth < 4 && !seen.has(base)) {
+      seen.add(base);
+      const outQty = Number((prod.outputs || {})[base] || 1);
+      const batches = Math.max(1, Math.ceil(qty / outQty));
+      const children = Object.entries(prod.inputs || {})
+        .map(([cid, cq]) => costTree(cid, Number(cq || 0) * batches, depth + 1, seen));
+      seen.delete(base);
+      const craftCost = children.reduce((s, c) => s + c.cost, 0);
+      const buyCost = unitBuy != null ? unitBuy * qty : Infinity;
+      const useCraft = craftCost <= buyCost;
+      return {
+        id: itemId, name: nm, qty, kind: useCraft ? 'craft' : 'buy',
+        prod, batches, price: unitBuy,
+        cost: useCraft ? craftCost : (unitBuy != null ? buyCost : 0),
+        selfOk: useCraft && children.every(c => c.selfOk),
+        children: useCraft ? children : [],
+      };
+    }
+    return { id: itemId, name: nm, qty, kind: 'buy', price: unitBuy, cost: unitBuy != null ? unitBuy * qty : 0, selfOk: false, children: [] };
+  }
+
+  /* 把树画成缩进列表 */
+  function treeHtml(node, depth) {
+    depth = depth || 0;
+    const pad = 10 + depth * 14;
+    const tag = node.kind === 'gather'
+      ? `<span class="tag good">自采 ${esc(node.src.name)}</span>`
+      : node.kind === 'craft'
+        ? `<span class="tag">自制 ${esc(node.prod.name)}${node.batches > 1 ? ' ×' + node.batches : ''}</span>`
+        : `<span class="tag dim">外购</span>`;
+    let html = `<div class="kv" style="padding-left:${pad}px;padding-top:1px;padding-bottom:1px">
+      <span class="k" style="min-width:auto">${depth > 0 ? '└ ' : ''}${esc(node.name)} ×${nf(node.qty)}</span>
+      <span style="margin-left:6px">${tag}</span>
+      <span class="mono" style="margin-left:auto">${node.cost ? gold(node.cost) : (node.kind === 'gather' ? '0' : '—')}</span>
+    </div>`;
+    if (node.children && node.children.length) html += node.children.map(c => treeHtml(c, depth + 1)).join('');
+    return html;
+  }
+
   /* 配方详情：材料清单 + 每样材料从哪来、够不够 */
   function openCraftModal(id) {
     const w = (S.snap.content.works || []).find(x => x.id === id);
@@ -397,20 +464,25 @@
     for (const [iid, q] of Object.entries(w.inputs || {})) { const p = priceOf(iid); if (p != null) cost += p * Number(q || 0); }
     for (const [iid, q] of Object.entries(w.outputs || {})) { const p = priceOf(iid); if (p != null) sell += p * Number(q || 0); }
 
+    let buyTotal = 0, realTotal = 0, allSelf = true;
     const matRows = Object.entries(w.inputs || {}).map(([iid, q]) => {
       const need = Number(q) || 1;
       const needH = need * cyclesH;
       const p = priceOf(iid);
-      const src = (gsrc[iid] || [])[0] || null;
-      const cover = src && needH > 0 ? src.perH / needH : 0;
-      return `<div class="kv" style="align-items:flex-start;padding:3px 0">
-        <span class="k" style="min-width:120px">${esc(materialName(iid))} ×${need}</span>
-        <span class="mono" style="min-width:90px">${p != null ? gold(p * need) : '—'}</span>
-        <span style="font-size:11.5px">
-          ${src ? `<span class="tag ${cover >= 1 ? 'good' : ''}">${esc(src.name)}</span>
-            <span class="dim">${nf(src.perH, 0)}/时 · 需要 ${nf(needH, 0)}/时 · ${cover >= 1 ? '够' : `只够 ${Math.round(cover * 100)}%`}</span>`
-          : '<span class="dim">没有采集来源（靠掉落 / 购买 / 拆解）</span>'}
-        </span></div>`;
+      if (p != null) buyTotal += p * need;
+      const tree = costTree(iid, need, 0, new Set());
+      realTotal += tree.cost;
+      if (!tree.selfOk) allSelf = false;
+      const gsrc0 = (gsrc[iid] || [])[0] || null;
+      const cover = gsrc0 && needH > 0 ? gsrc0.perH / needH : 0;
+      return `<div style="border-top:1px dashed var(--line);padding:4px 0 2px">
+        <div class="kv" style="font-size:12px">
+          <span class="k" style="min-width:auto;color:var(--ink)">${esc(materialName(iid))} ×${need}</span>
+          <span class="dim" style="margin-left:6px">买 ${p != null ? gold(p * need) : '—'} · 自制 ${tree.cost ? gold(tree.cost) : '0'}</span>
+          ${gsrc0 ? `<span class="dim" style="margin-left:6px">需求 ${nf(needH, 0)}/时 · 自采 ${nf(gsrc0.perH, 0)}/时 · ${cover >= 1 ? '够' : `只够 ${Math.round(cover * 100)}%`}</span>` : ''}
+        </div>
+        ${tree.children.length ? tree.children.map(c => treeHtml(c, 1)).join('') : ''}
+      </div>`;
     }).join('');
 
     const outRows = Object.entries(w.outputs || {}).map(([oid, q]) =>
@@ -428,7 +500,11 @@
         <h4 style="margin:0 0 6px;color:var(--gold);font-size:12.5px">材料</h4>
         ${matRows || '<div class="dim">没有材料</div>'}
         <div class="kv" style="border-top:1px dashed var(--line2);margin-top:6px;padding-top:6px">
-          <span class="k">材料成本</span><span class="mono">${gold(cost)}</span></div>
+          <span class="k">材料成本（全买）</span><span class="mono">${gold(cost)}</span></div>
+        <div class="kv"><span class="k">真实成本（能自采的算 0）</span>
+          <span class="mono ${allSelf ? 'up' : ''}">${gold(realTotal)}</span></div>
+        <div class="kv"><span class="k">全链条自采</span>
+          <span class="${allSelf ? 'up' : 'dim'}">${allSelf ? '是 · 只花时间' : '否 · 有外购'}</span></div>
         <h4 style="margin:12px 0 6px;color:var(--gold);font-size:12.5px">产出</h4>
         ${outRows}
         <div class="kv"><span class="k">成品价</span><span class="mono">${gold(sell)}</span></div>
