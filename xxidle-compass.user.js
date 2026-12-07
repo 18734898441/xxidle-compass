@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.4
+// @version      1.9.5
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.4';
+  const SCRIPT_VER = '1.9.5';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -533,6 +533,19 @@
       if (!('entrance' in f || 'camp' in f || 'band' in f || 'kinds' in f)) continue;
       for (const t of v) if (t && t.id && t.name) terr.set(t.id, t);
     }
+    /* 档位→推荐境界表：形如 {1:{realmId:'ningqi',from:1,to:3}, ...7}，7 档。
+       客户端用它给「推荐境界」，所以别再靠猜。 */
+    let bandRealm = null;
+    for (const k of Object.keys(mod)) {
+      let v; try { v = mod[k]; } catch { continue; }
+      if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+      const vals = Object.values(v);
+      if (vals.length < 5 || vals.length > 9) continue;
+      if (!vals.every(x => x && typeof x === 'object' && x.realmId && x.from && x.to)) continue;
+      bandRealm = v;
+      break;
+    }
+
     /* 首领套装表：形如 {beiling:{id,name,stageLabel,twoDesc,fourAllDesc,...}}，
        8 套，各套 2 件/4 件效果不同。按 twoDesc + name 认。 */
     const bossSets = {};
@@ -643,7 +656,7 @@
           dur: w.durationMs || 3000, xp: w.xp || 0, kinds, rares,
         });
       }
-      return { works, byId, items, terr, beasts, names, boss, fishSpots, baits, bossSets };
+      return { works, byId, items, terr, beasts, names, boss, fishSpots, baits, bossSets, bandRealm };
     })();
     S.contentAt = Date.now();
     return S.content;
@@ -4198,7 +4211,16 @@
   /* 各档妖兽基础血量（客户端 fight_* 表，band1~7）；实际血量 = base × scale.health */
   const HUNT_BASE_HP = { 1: 80, 2: 140, 3: 230, 4: 396, 5: 495, 6: 1150, 7: 2600 };
   /* 妖兽档位 → 大境界（1-2 炼气、3-4 筑基、5-6 金丹、7 元婴）。游戏里按档位给「推荐境界」。 */
-  const BAND_REALM = { 1: '炼气', 2: '炼气', 3: '筑基', 4: '筑基', 5: '金丹', 6: '金丹', 7: '元婴' };
+  const BAND_REALM_FALLBACK = { 1: '炼气', 2: '炼气', 3: '炼气', 4: '筑基', 5: '筑基', 6: '金丹', 7: '元婴' };
+  function bandRealmLabel(band) {
+    const C = S.content;
+    const rec = C && C.bandRealm ? C.bandRealm[band] : null;
+    if (rec && rec.realmId) {
+      const cn = { ningqi: '炼气', zhuji: '筑基', jindan: '金丹', yuanying: '元婴', huashen: '化神' }[rec.realmId] || rec.realmId;
+      return cn + ' ' + rec.from + '–' + rec.to;
+    }
+    return BAND_REALM_FALLBACK[band] || '';
+  }
   function bandOf(workId) {
     const C = S.content;
     const tid = String(workId || '').replace(/^hunt_/, '');
@@ -4360,7 +4382,7 @@
         const bad = rows.some(r => r.npcFallback);
         return `<table><thead><tr><th>区域</th><th>修为/时</th><th>经验/时</th><th>灵石/时</th><th>物品/时</th></tr></thead><tbody>
         ${rows.slice(0, 10).map(r => `<tr>
-          <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)} · ${bandOf(r.workId) ? '第 ' + bandOf(r.workId) + ' 档' : ''}">${esc(workName(r.workId))}${bandOf(r.workId) ? ` <span class="tag t-mute">${BAND_REALM[bandOf(r.workId)] || ''}</span>` : ''}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
+          <td title="${r.segs} 段 · ${dur(r.h * 3600000)} · 击杀 ${nf(r.kills)} · ${bandOf(r.workId) ? '第 ' + bandOf(r.workId) + ' 档' : ''}">${esc(workName(r.workId))}${bandOf(r.workId) ? ` <span class="tag t-mute">${bandRealmLabel(bandOf(r.workId))}</span>` : ''}${r.short ? ' <span class="tag t-mute">样本少</span>' : ''}</td>
           <td class="mono">${nf(r.cultH, 1)}</td>
           <td class="mono mini">${nf(r.xpH)}</td>
           <td class="mono up">${gold(r.stoneH)}</td>
@@ -4841,6 +4863,7 @@
         bossSets: (C && C.bossSets) || {},
         bossItems: (C && C.boss) ? Array.from(C.boss) : [],
         /* 首领区域的刷新节奏（每轮多久、窗口多长），材料来源里用得上 */
+        bandRealm: (C && C.bandRealm) || {},
         bossTerrs: (C && C.terr) ? Array.from(C.terr.entries())
           .filter(([, v]) => v && v.boss && v.boss.schedule)
           .map(([id, v]) => ({
