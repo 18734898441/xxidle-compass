@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.10.2
+// @version      1.10.3
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.10.2';
+  const SCRIPT_VER = '1.10.3';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4970,6 +4970,24 @@
       activity: g.activityCurrent || null,
       abode: g.abode || null,
       abodeView: abodeView(g),
+      /* 正在干的那一趟的实测速率（产量/时、经验/时）：等级提速、工具加成、月卡经验都含在里面，
+         比按基础 durationMs 推算可信 */
+      rate: (() => {
+        const cur = g.activityCurrent;
+        if (!cur || !cur.workId) return null;
+        const h = (cur.workedMs || 0) / 3600000;
+        if (!(h >= 0.02)) return null;
+        const itemsPerH = {};
+        for (const [id, q] of Object.entries(cur.items || {})) itemsPerH[String(id).split('~')[0]] = q / h;
+        let xp = 0;
+        for (const v of Object.values(cur.xp || {})) xp += Number(v) || 0;
+        return {
+          workId: cur.workId, hours: h,
+          cyclesPerH: (cur.cycles || 0) / h,
+          itemsPerH, xpPerH: xp / h,
+          at: cur.toAt || Date.now(),
+        };
+      })(),
     };
   }
 
