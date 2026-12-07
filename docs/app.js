@@ -123,7 +123,7 @@
         roots: snap.roots || a.roots || null,
       },
       skills: snap.skills || {}, inventory: snap.inventory || {},
-      gear: snap.gear || {}, abode: snap.abode || null,
+      gear: snap.gear || {}, abode: snap.abode || null, abodeView: snap.abodeView || null,
       activity: snap.activity || snap.activityCurrent || null,
       history: Array.isArray(snap.history) ? snap.history : [],
       tpFees: Array.isArray(snap.tpFees) ? snap.tpFees : [],
@@ -249,12 +249,14 @@
     gathering: ['采集', '采集种植饲养的每小时收益', viewGathering],
     gear: ['装备大全', '六部位装备 · 基础属性 · 境界与套装', viewGear],
     loadout: ['配装', '部位、品质、境界与灵根适配', viewLoadout],
+    abode: ['洞府', '灵田 · 栏舍 · 鱼塘 · 营造', viewAbode],
     combat: ['战斗', '狩猎区域与每小时收益', viewCombat],
     data: ['数据', '同步、导入与价格历史', viewData],
   };
   const NAV_META = [
     ['overview', '总览', '◈'], ['market', '行情', '↗'], ['crafting', '制作', '⚗'],
-    ['gathering', '采集', '⛏'], ['gear', '装备大全', '⚔'], ['loadout', '配装', '⌘'], ['combat', '战斗', '✧'], ['data', '数据', '▤'],
+    ['gathering', '采集', '⛏'], ['gear', '装备大全', '⚔'], ['loadout', '配装', '⌘'],
+    ['abode', '洞府', '🌿'], ['combat', '战斗', '✧'], ['data', '数据', '▤'],
   ];
 
   function emptyBox() {
@@ -623,6 +625,107 @@
         { k: 'unit', t: '价格', num: true, render: r => gold(r.unit) },
         { k: 'trades', t: '成交', num: true },
       ], filtered, 'gear') : '<div class="bd dim">快照里没有装备类挂单</div>'}
+    </div>`;
+  }
+
+  /* ---------------- 视图：洞府 ---------------- */
+  const FAC_CN = { stove: '丹炉', cauldron: '灶台', forge: '熔炉', bench: '百工案', talisman: '符案', anvil: '锻造台' };
+  const SOIL_CN = { gate: '望仙门', north: '北坡', southEast: '东南', southWest: '西南', northEast: '东北', northWest: '西北', south: '南坡' };
+
+  function viewAbode() {
+    const v = S.snap && S.snap.abodeView;
+    if (!v) return emptyBox();
+    const plots = v.plots || [];
+    const ripeN = plots.filter(p => p.ripe).length;
+    const stalls = v.stalls || {};
+    const stallKeys = Object.keys(stalls);
+    const pendingAll = stallKeys.reduce((s, k) => s + (stalls[k].pending || 0), 0);
+    const cages = v.cages || [];
+    const cageReady = cages.filter(c => c.ready).length;
+    const pj = v.project;
+    const fac = v.facilities || {};
+
+    const plotRows = plots.map(p => ({
+      n: p.n, crop: p.crop || '空地',
+      state: p.ripe ? '<span class="tag good">可收</span>' : '<span class="tag">生长</span>',
+      remain: p.ripe ? '—' : dur(p.remainMs),
+      rounds: p.rounds, fert: (p.fert || []).join('、') || '—',
+    }));
+
+    const stallRows = [];
+    for (const k of stallKeys) {
+      const st = stalls[k];
+      for (const s of st.slots) {
+        stallRows.push({ type: st.cn, beast: s.beast || '空位', pending: s.pending,
+          next: s.pending ? '可收' : (s.nextMs != null ? dur(s.nextMs) : '—') });
+      }
+    }
+
+    return `
+    <div class="grid c4" style="margin-bottom:12px">
+      ${kpi('灵石', (S.snap.account && S.snap.account.stones != null) ? gold(S.snap.account.stones) : '—', '')}
+      ${kpi('灵田', `${plots.length} 块`, ripeN ? `${ripeN} 块可收` : '暂无成熟')}
+      ${kpi('栏舍', `${stallRows.length} 位`, pendingAll ? `待收 ${pendingAll}` : '生长中')}
+      ${kpi('鱼塘', `${cages.length} 篓`, cageReady ? `${cageReady} 篓可起` : '生长中')}
+    </div>
+
+    <div class="card"><div class="hd"><b>灵田</b><span class="sp"></span>
+      <span class="dim">共 ${plots.length} 块 · 可收 ${ripeN}</span></div>
+      ${plotRows.length ? table([
+        { k: 'n', t: '#', num: true },
+        { k: 'crop', t: '作物' },
+        { k: 'state', t: '状态', render: r => r.state },
+        { k: 'remain', t: '剩余' },
+        { k: 'rounds', t: '轮次', num: true },
+        { k: 'fert', t: '肥料' },
+      ], plotRows, 'ab-plots', { by: 'n', dir: 1 }) : '<div class="bd dim">没有田块数据</div>'}
+    </div>
+
+    <div class="card"><div class="hd"><b>栏舍</b><span class="sp"></span>
+      <span class="dim">待收按客户端公式（产出生效 − 已收）</span></div>
+      ${stallRows.length ? table([
+        { k: 'type', t: '类型' },
+        { k: 'beast', t: '物种' },
+        { k: 'pending', t: '待收', num: true, render: r => r.pending ? `<span class="up">${r.pending}</span>` : '<span class="dim">0</span>' },
+        { k: 'next', t: '下一只' },
+      ], stallRows, 'ab-stalls') : '<div class="bd dim">栏舍是空的</div>'}
+    </div>
+
+    <div class="grid c2">
+      <div class="card"><div class="hd"><b>鱼塘</b></div>
+        ${cages.length ? table([
+          { k: 'fish', t: '鱼种' },
+          { k: 'bait', t: '饵' },
+          { k: 'ready', t: '状态', render: r => r.ready ? '<span class="tag good">可起</span>' : '<span class="tag">养殖</span>' },
+          { k: 'ageMs', t: '已放', render: r => dur(r.ageMs) },
+        ], cages, 'ab-cages') : '<div class="bd dim">鱼塘空着</div>'}
+      </div>
+      <div class="card"><div class="hd"><b>营造</b></div>
+        <div class="bd">
+        ${pj ? `
+          <div class="kv"><span class="k">工程</span><span>${esc(pj.kind || '')} · ${esc(pj.target || '')}</span></div>
+          <div class="kv"><span class="k">进度</span><span class="mono">${(pj.pct * 100).toFixed(1)}%</span></div>
+          <div class="kv"><span class="k">剩余</span><span class="mono">${pj.remainMs != null ? dur(pj.remainMs) : '—'}</span></div>
+          <div class="kv"><span class="k">灵石</span><span class="mono">${gold(pj.stones)}</span></div>
+          ${(pj.mats || []).map(m => `<div class="kv"><span class="k">${esc(m.name)}</span>
+            <span class="mono ${m.have >= m.need ? 'up' : 'down'}">${nf(m.have)} / ${nf(m.need)}${m.have < m.need ? '（欠 ' + nf(m.need - m.have) + '）' : ''}</span></div>`).join('')}
+        ` : '<div class="dim">没有在进行的营造</div>'}
+        ${v.disaster ? `<div class="kv"><span class="k">天灾</span><span class="down">${esc(v.disaster.disaster || '')} · ${v.disaster.beds || 0} 块受影响</span></div>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <div class="card"><div class="hd"><b>设施</b></div>
+      <div class="bd grid c3">
+        ${[['聚灵阵', fac.qiArray], ['鱼塘', fac.pond], ['禽舍', (fac.barns || {}).coop], ['畜栏', (fac.barns || {}).byre],
+           ...Object.entries(fac.stations || {}).map(([k, v]) => [FAC_CN[k] || k, v])]
+          .filter(([, v]) => v != null)
+          .map(([n, v]) => `<div class="kv"><span class="k">${esc(n)}</span><span class="mono">Lv.${nf(v)}</span></div>`).join('')}
+      </div>
+      <div class="bd" style="border-top:1px solid var(--line)">
+        <span class="dim">土地升级：</span>
+        ${Object.entries(fac.soil || {}).map(([k, v]) => `<span class="tag">${esc(SOIL_CN[k] || k)} Lv.${nf(v)}</span>`).join(' ') || '<span class="dim">无</span>'}
+      </div>
     </div>`;
   }
 
