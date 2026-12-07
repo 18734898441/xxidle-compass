@@ -390,9 +390,82 @@
 
   const GATHER_SKILLS = [['all', '全部'], ['herbalism', '采药'], ['woodcutting', '伐木'], ['mining', '采矿'], ['fishing', '钓鱼']];
 
+  /* 品质变体的全局比例：从台账里数（各区域掉率一致，所以能合起来估） */
+  function qualityRatios() {
+    if (S.snap.__qratio) return S.snap.__qratio;
+    const cnt = {};
+    for (const e of (S.snap.history || [])) {
+      for (const [id, n] of Object.entries(e.items || {})) {
+        const q = Number(n) || 0; if (!q) continue;
+        const m = /^(.+)_q_(uncommon|rare|epic|legendary)$/.exec(id);
+        const base = m ? m[1] : id;
+        const o = cnt[base] || (cnt[base] = { total: 0 });
+        o.total += q;
+        if (m) o[m[2]] = (o[m[2]] || 0) + q;
+      }
+    }
+    const out = {};
+    for (const [b, o] of Object.entries(cnt)) {
+      if (!o.total) continue;
+      const hi = (o.uncommon || 0) + (o.rare || 0) + (o.epic || 0) + (o.legendary || 0);
+      out[b] = {
+        ordinary: Math.max(0, 1 - hi / o.total),
+        uncommon: (o.uncommon || 0) / o.total, rare: (o.rare || 0) / o.total,
+        epic: (o.epic || 0) / o.total, legendary: (o.legendary || 0) / o.total,
+        n: o.total,
+      };
+    }
+    S.snap.__qratio = out;
+    return out;
+  }
+  const QSUF = [['ordinary', ''], ['uncommon', '_q_uncommon'], ['rare', '_q_rare'], ['epic', '_q_epic'], ['legendary', '_q_legendary']];
+
+  /* 期望单件价：按观测到的品质比例把稀有变体摊进来 */
+  function expectedUnitPrice(itemId) {
+    const base = String(itemId).split('~')[0];
+    const r = qualityRatios()[base];
+    const p0 = priceOf(itemId) != null ? priceOf(itemId) : priceOf(base);
+    if (!r) return { p: p0, mixed: false };
+    let sum = 0, wsum = 0;
+    for (const [q, suf] of QSUF) {
+      const w = r[q] || 0;
+      if (w <= 0) continue;
+      const p = priceOf(suf ? base + suf : base);
+      if (p == null) continue;
+      sum += p * w; wsum += w;
+    }
+    if (!wsum) return { p: p0, mixed: false };
+    return { p: sum / wsum, mixed: wsum > 0 && wsum < 1.05 };
+  }
+
+  /* 这门材料拿去做哪个配方最赚（按配方每时利润 / 消耗份数 折算） */
+  function bestUseIndex() {
+    if (S.snap.__bestUse) return S.snap.__bestUse;
+    const out = {};
+    const works = S.snap.content.works || [];
+    for (const w of works) {
+      if (w.kind !== 'crafting') continue;
+      const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
+      let cost = 0, sell = 0;
+      for (const [id, q] of Object.entries(w.inputs || {})) { const p = priceOf(id); if (p != null) cost += p * Number(q || 0); }
+      for (const [id, q] of Object.entries(w.outputs || {})) { const p = priceOf(id); if (p != null) sell += p * Number(q || 0); }
+      const profit = sell - cost;
+      if (profit <= 0) continue;
+      for (const [id, q] of Object.entries(w.inputs || {})) {
+        const need = Number(q) || 1;
+        const perUnit = profit / need;       /* 一单位这材料能转成多少利润（单次口径） */
+        const cur = out[id];
+        if (!cur || perUnit > cur.perUnit) out[id] = { name: w.name, profit, profitH: profit * cyclesH, need, perUnit };
+      }
+    }
+    S.snap.__bestUse = out;
+    return out;
+  }
+
   function gatheringRows(skill) {
     const works = S.snap.content.works || [];
     const sk = S.snap.skills || {};
+    const bestUse = bestUseIndex();
     /* 每种材料的用途数：有多少配方拿它当原料 */
     const uses = {};
     for (const w of works) for (const id of Object.keys(w.inputs || {})) uses[id] = (uses[id] || 0) + 1;
@@ -402,16 +475,20 @@
       .filter(w => w.kind === 'gathering' && (skill === 'all' || w.skill === skill))
       .map(w => {
         const outs = Object.entries(w.outputs || {});
-        let sell = 0, mktAll = 0;
+        let sell = 0, sellBase = 0, mktAll = 0, mixed = false;
         for (const [id, q] of outs) {
-          const p = priceOf(id);
-          if (p != null) sell += p * Number(q || 0);
+          const eu = expectedUnitPrice(id);
+          const pb = priceOf(id);
+          if (eu.p != null) sell += eu.p * Number(q || 0);
+          if (pb != null) sellBase += pb * Number(q || 0);
+          if (eu.mixed) mixed = true;
           mktAll += priceRatio(id);
         }
+        const useOf = outs.map(([id]) => bestUse[id]).filter(Boolean).sort((a, b) => b.perUnit - a.perUnit)[0] || null;
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
         const myLv = skillLevel(sk[w.skill] || 0);
         return {
-          ...w, outs, sell, cyclesH, myLv, can: myLv >= (w.level || 1),
+          ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, can: myLv >= (w.level || 1),
           qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
           profitH: sell * cyclesH,
           xpH: (w.xp || 0) * cyclesH,
@@ -461,12 +538,16 @@
         { k: 'durationMs', t: '单次', num: true, render: r => dur(r.durationMs) },
         { k: 'outs', t: '产出', raw: r => r.outs.map(([id, q]) => id + '×' + q).join(','), render: r =>
             r.outs.map(([id, q]) => `<span class="tag ${r.mkt ? 'good' : ''}">${esc(materialName(id))} ×${q}</span>`).join(' ')
-            + `<div class="dim" style="font-size:11px">单件 ${r.outs.map(([id]) => { const p = priceOf(id); return p != null ? gold(p) : '—'; }).join(' / ')}</div>` },
+            + `<div class="dim" style="font-size:11px">单件 ${r.outs.map(([id]) => { const eu = expectedUnitPrice(id); return eu.p != null ? gold(eu.p) : '—'; }).join(' / ')}${r.mixed ? ' <span class="tag good">含品质期望</span>' : ''}</div>` },
         { k: 'qtyH', t: '件/时', num: true, render: r => nf(r.qtyH, 1) },
         { k: 'profitH', t: '灵石/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
         { k: 'xpH', t: '经验/时', num: true, render: r => nf(r.xpH, 0) },
         { k: 'eff', t: '灵石/经验', num: true, raw: r => r.xpH ? r.profitH / r.xpH : 0, render: r => r.xpH ? nf(r.profitH / r.xpH, 1) : '—' },
         { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
+        { k: 'useOf', t: '做成什么最赚', raw: r => r.useOf ? r.useOf.perUnit : 0, render: r => r.useOf
+            ? `<span title="这个配方用它 ${r.useOf.need} 份，单次利润 ${gold(r.useOf.profit)}">${esc(r.useOf.name)}</span>
+               <div class="dim" style="font-size:11px">${gold(r.useOf.perUnit)} /份</div>`
+            : '<span class="dim">没有正利润配方</span>' },
       ], rows, 'gather', { by: 'profitH', dir: -1 }) : '<div class="bd dim">没有采点数据</div>'}
     </div>`;
   }
