@@ -370,13 +370,89 @@
     }).sort((a, b) => b.profitH - a.profitH);
   }
 
+  /* 每种材料能从哪个采点来、每小时多少件 */
+  function gatherSourceIndex() {
+    if (S.snap.__gsrc) return S.snap.__gsrc;
+    const out = {};
+    for (const w of S.snap.content.works || []) {
+      if (w.kind !== 'gathering') continue;
+      const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
+      for (const [id, q] of Object.entries(w.outputs || {})) {
+        const perH = Number(q || 0) * cyclesH;
+        (out[id] = out[id] || []).push({ name: w.name, perH, level: w.level || 1, skill: w.skill });
+      }
+    }
+    for (const k of Object.keys(out)) out[k].sort((a, b) => b.perH - a.perH);
+    S.snap.__gsrc = out;
+    return out;
+  }
+
+  /* 配方详情：材料清单 + 每样材料从哪来、够不够 */
+  function openCraftModal(id) {
+    const w = (S.snap.content.works || []).find(x => x.id === id);
+    if (!w) return;
+    const gsrc = gatherSourceIndex();
+    const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
+    let cost = 0, sell = 0;
+    for (const [iid, q] of Object.entries(w.inputs || {})) { const p = priceOf(iid); if (p != null) cost += p * Number(q || 0); }
+    for (const [iid, q] of Object.entries(w.outputs || {})) { const p = priceOf(iid); if (p != null) sell += p * Number(q || 0); }
+
+    const matRows = Object.entries(w.inputs || {}).map(([iid, q]) => {
+      const need = Number(q) || 1;
+      const needH = need * cyclesH;
+      const p = priceOf(iid);
+      const src = (gsrc[iid] || [])[0] || null;
+      const cover = src && needH > 0 ? src.perH / needH : 0;
+      return `<div class="kv" style="align-items:flex-start;padding:3px 0">
+        <span class="k" style="min-width:120px">${esc(materialName(iid))} ×${need}</span>
+        <span class="mono" style="min-width:90px">${p != null ? gold(p * need) : '—'}</span>
+        <span style="font-size:11.5px">
+          ${src ? `<span class="tag ${cover >= 1 ? 'good' : ''}">${esc(src.name)}</span>
+            <span class="dim">${nf(src.perH, 0)}/时 · 需要 ${nf(needH, 0)}/时 · ${cover >= 1 ? '够' : `只够 ${Math.round(cover * 100)}%`}</span>`
+          : '<span class="dim">没有采集来源（靠掉落 / 购买 / 拆解）</span>'}
+        </span></div>`;
+    }).join('');
+
+    const outRows = Object.entries(w.outputs || {}).map(([oid, q]) =>
+      `<div class="kv"><span class="k">${esc(materialName(oid))} ×${q}</span>
+        <span class="mono">${priceOf(oid) != null ? gold(priceOf(oid) * q) : '—'}</span></div>`).join('');
+
+    const bg = document.createElement('div');
+    bg.className = 'modal-bg';
+    bg.innerHTML = `<div class="modal" style="width:min(820px,94vw)">
+      <div class="hd">${esc(w.name)}
+        <span class="tag" style="margin-left:6px">${esc(SKILL_CN[w.skill] || w.skill)}</span>
+        <span class="tag">Lv.${w.level || 1}</span>
+        <span class="tag">单次 ${dur(w.durationMs)}</span></div>
+      <div class="bd" style="max-height:66vh;overflow:auto">
+        <h4 style="margin:0 0 6px;color:var(--gold);font-size:12.5px">材料</h4>
+        ${matRows || '<div class="dim">没有材料</div>'}
+        <div class="kv" style="border-top:1px dashed var(--line2);margin-top:6px;padding-top:6px">
+          <span class="k">材料成本</span><span class="mono">${gold(cost)}</span></div>
+        <h4 style="margin:12px 0 6px;color:var(--gold);font-size:12.5px">产出</h4>
+        ${outRows}
+        <div class="kv"><span class="k">成品价</span><span class="mono">${gold(sell)}</span></div>
+        <div class="kv"><span class="k">单次利润</span><span class="mono ${sell - cost >= 0 ? 'up' : 'down'}">${gold(sell - cost)}</span></div>
+        <div class="kv"><span class="k">每小时</span><span class="mono ${sell - cost >= 0 ? 'up' : 'down'}">${gold((sell - cost) * cyclesH)}</span></div>
+        <div class="kv"><span class="k">经验/时</span><span class="mono">${nf((w.xp || 0) * cyclesH, 0)}</span></div>
+      </div>
+      <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
+    </div>`;
+    document.body.appendChild(bg);
+    bg.addEventListener('click', (e) => { if (e.target === bg || e.target.closest('[data-close]')) bg.remove(); });
+  }
+
   function viewCrafting() {
     if (!S.snap) return emptyBox();
     const rows = workRows('crafting');
+    const gsrc = gatherSourceIndex();
+    const focus = S.set.craftFocus;
+    const selfCount = (w) => Object.keys(w.inputs || {}).filter(id => gsrc[id]).length;
     return `<div class="card"><div class="hd"><b>制作 · 每小时利润</b><span class="sp"></span>
-      <span class="dim">价格口径 ${esc(modeLabel())} · 未计等级提速与品质</span></div>
+      <span class="dim">价格口径 ${esc(modeLabel())} · 点配方名看材料来源 · 未计等级提速与品质</span></div>
       ${rows.length ? table([
-        { k: 'name', t: '配方' },
+        { k: 'name', t: '配方', render: r => `<span data-craftid="${esc(r.id)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)">${esc(r.name)}</span>${
+            r.id === focus ? ' <span class="tag good">刚定位</span>' : ''}` },
         { k: 'skillCn', t: '技能' },
         { k: 'durationMs', t: '单次', num: true, render: r => dur(r.durationMs) },
         { k: 'cost', t: '材料成本', num: true, render: r => gold(r.cost) },
@@ -384,6 +460,10 @@
         { k: 'profit', t: '单次利润', num: true, render: r => `<span class="${r.profit >= 0 ? 'up' : 'down'}">${gold(r.profit)}</span>` },
         { k: 'profitH', t: '灵石/时', num: true, render: r => `<span class="${r.profitH >= 0 ? 'up' : 'down'}">${gold(r.profitH)}</span>` },
         { k: 'xpH', t: '经验/时', num: true, render: r => nf(r.xpH, 0) },
+        { k: 'src', t: '自采', num: true, raw: r => selfCount(r), render: r => {
+            const n = selfCount(r), all = Object.keys(r.inputs || {}).length;
+            return n >= all ? '<span class="tag good">全自采</span>' : `<span class="tag">${n}/${all}</span>`;
+          } },
       ], rows, 'craft') : '<div class="bd dim">内容表里没有制作类工作</div>'}
     </div>`;
   }
@@ -455,7 +535,7 @@
         const need = Number(q) || 1;
         const perUnit = profit / need;       /* 一单位这材料能转成多少利润（单次口径） */
         const cur = out[id];
-        if (!cur || perUnit > cur.perUnit) out[id] = { name: w.name, profit, profitH: profit * cyclesH, need, perUnit };
+        if (!cur || perUnit > cur.perUnit) out[id] = { id: w.id, name: w.name, profit, profitH: profit * cyclesH, need, perUnit };
       }
     }
     S.snap.__bestUse = out;
@@ -545,7 +625,8 @@
         { k: 'eff', t: '灵石/经验', num: true, raw: r => r.xpH ? r.profitH / r.xpH : 0, render: r => r.xpH ? nf(r.profitH / r.xpH, 1) : '—' },
         { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
         { k: 'useOf', t: '做成什么最赚', raw: r => r.useOf ? r.useOf.perUnit : 0, render: r => r.useOf
-            ? `<span title="这个配方用它 ${r.useOf.need} 份，单次利润 ${gold(r.useOf.profit)}">${esc(r.useOf.name)}</span>
+            ? `<span data-craftgo="${esc(r.useOf.id)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)"
+               title="这个配方用它 ${r.useOf.need} 份，单次利润 ${gold(r.useOf.profit)} · 点开看材料来源">${esc(r.useOf.name)}</span>
                <div class="dim" style="font-size:11px">${gold(r.useOf.perUnit)} /份</div>`
             : '<span class="dim">没有正利润配方</span>' },
       ], rows, 'gather', { by: 'profitH', dir: -1 }) : '<div class="bd dim">没有采点数据</div>'}
@@ -1726,6 +1807,19 @@
       if (snapRow) openDropModal(snapRow);
       return;
     }
+    const cgo = e.target.closest('[data-craftgo]');
+    if (cgo) {
+      S.set.tab = 'crafting';
+      S.set.craftFocus = cgo.dataset.craftgo;
+      render();
+      setTimeout(() => {
+        const el = document.querySelector(`[data-craftid="${S.set.craftFocus}"]`);
+        if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 60);
+      return;
+    }
+    const cid = e.target.closest('[data-craftid]');
+    if (cid) { openCraftModal(cid.dataset.craftid); return; }
     const gsk = e.target.closest('[data-gskill]');
     if (gsk) { S.set.gatherSkill = gsk.dataset.gskill; render(); return; }
     const cuv = e.target.closest('[data-cunvis]');
