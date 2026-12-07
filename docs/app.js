@@ -1155,12 +1155,17 @@
     const bandOfTid = (tid) => bandsMap[tid] || 0;
     const elemsOfTid = (tid) => terrElems[tid] || [];
 
+    /* 通用掉率（秘境碎片/器胚/五行晶/品质比例）是游戏常量，用「全部历史」估最稳，
+       不跟着显示口径（最近一次）缩样本。 */
+    const allSegs = S.snap.history.filter(e => e && e.workId && e.workId.startsWith('hunt_')
+      && !e.workId.startsWith('hunt_b_') && (e.toAt || 0) > (e.fromAt || 0));
+
     /* 全局：按档位统计击杀数、通用掉落、五行晶（按元素） */
     const gKillsByBand = {};
     const gUnivByBand = {};                       /* band -> {id: qty}（秘境碎片/器胚） */
     const gEssByBandElem = {};                    /* 'band|elem' -> {kills, qty} */
     const gBase = {}, gVariants = {};             /* 品质分布：baseId -> {baseQty, varQty:{q:qty}} */
-    for (const e of scope) {
+    for (const e of allSegs) {
       const tid = String(e.workId).replace(/^hunt_/, '');
       const band = bandOfTid(tid);
       const els = elemsOfTid(tid);
