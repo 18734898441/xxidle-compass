@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.3
+// @version      1.9.4
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.3';
+  const SCRIPT_VER = '1.9.4';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4771,7 +4771,9 @@
         const QVAR = /_q_(uncommon|rare|epic|legendary)$/;
         const isGearModel = it && it.gear && ((it.baseId || id) === id || QVAR.test(id));
         if (!it || (!used.has(id) && !isGearModel)) continue;
+        const isBossMat = C.boss && C.boss.has(id);
         items[id] = {
+          desc: isBossMat ? (it.description || '') : undefined,
           name: it.name, category: it.category || '', quality: it.quality || '',
           salePrice: it.salePrice != null ? it.salePrice : null,
           element: it.element || null,
@@ -4838,6 +4840,14 @@
         items, works, terr, terrBand, terrElem, terrKinds,
         bossSets: (C && C.bossSets) || {},
         bossItems: (C && C.boss) ? Array.from(C.boss) : [],
+        /* 首领区域的刷新节奏（每轮多久、窗口多长），材料来源里用得上 */
+        bossTerrs: (C && C.terr) ? Array.from(C.terr.entries())
+          .filter(([, v]) => v && v.boss && v.boss.schedule)
+          .map(([id, v]) => ({
+            id, name: v.name, band: v.band || 0,
+            everyMs: v.boss.schedule.everyMs || 0,
+            windowMs: v.boss.schedule.windowMs || 0,
+          })) : [],
       },
       tpFees: TP_FEE.events.slice(-200),
       history: (g.activityHistory || []).slice(-200),
