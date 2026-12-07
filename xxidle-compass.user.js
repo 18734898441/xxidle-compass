@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.6
+// @version      1.9.7
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.6';
+  const SCRIPT_VER = '1.9.7';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -256,6 +256,57 @@
     }, true);
     (document.querySelector('.game') || document.body).appendChild(abodeEl);
     return abodeEl;
+  }
+
+  /* 洞府结构化数据：给数据站用（和上面的浮标同一套口径） */
+  function abodeView(g) {
+    const a = g && g.abode;
+    if (!a) return null;
+    const now = Date.now();
+    const BARN = { coop: { grow: 4 * 3600000, every: 2 * 3600000, cn: '禽舍' }, byre: { grow: 8 * 3600000, every: 4 * 3600000, cn: '畜栏' } };
+    const plots = (a.plots || []).map((p, i) => ({
+      n: i + 1, crop: p.crop ? zhName(p.crop) : '', readyAt: p.readyAt || 0,
+      remainMs: Math.max(0, (p.readyAt || 0) - now), ripe: (p.readyAt || 0) <= now,
+      rounds: p.rounds || 1, fert: (p.fertilizers || []).map(zhName),
+    }));
+    const stalls = {};
+    for (const k of Object.keys(BARN)) {
+      const arr = (a.stalls || {})[k] || [];
+      if (!arr.length) continue;
+      const r = BARN[k];
+      const slots = arr.map(x => {
+        const fed = Array.isArray(x.fed) ? x.fed.length : 0;
+        const laid = x.at == null ? 0 : Math.min(4, Math.max(0, Math.floor((now - x.at - r.grow) / r.every))) + fed;
+        const pending = Math.max(0, laid - (x.taken || 0));
+        const nextAt = x.at == null ? null : x.at + r.grow + laid * r.every;
+        return { beast: x.beast ? zhName(x.beast) : '', pending, nextMs: nextAt ? Math.max(0, nextAt - now) : null };
+      });
+      stalls[k] = { cn: r.cn, slots, pending: slots.reduce((s, x) => s + x.pending, 0) };
+    }
+    const cages = (a.cages || []).map(c => ({
+      fish: c.fish ? zhName(c.fish) : '', bait: c.bait ? zhName(c.bait) : '',
+      ageMs: now - (c.at || now), ready: !!(c.at && now >= c.at + CAGE_GROW_MS), season: !!c.season,
+    }));
+    let project = null;
+    if (a.project) {
+      const pj = a.project;
+      const total = (pj.hours || 0) * 3600000;
+      const end = pj.startedAt ? pj.startedAt + total : null;
+      const kind = typeof projKind === 'function' ? projKind(pj) : '';
+      project = {
+        kind, target: typeof projTarget === 'function' ? projTarget(pj, kind) : '',
+        pct: end && total > 0 ? Math.max(0, Math.min(1, (now - pj.startedAt) / total)) : 0,
+        remainMs: end ? Math.max(0, end - now) : null, durationMs: total, stones: pj.stones || 0,
+        mats: Object.keys(pj.items || {}).map(id => ({
+          name: zhName(id), need: pj.items[id], have: Number((pj.delivered || {})[id] || 0),
+        })),
+      };
+    }
+    return {
+      plots, stalls, cages,
+      facilities: { qiArray: a.qiArray || 0, pond: a.pond || 0, barns: a.barns || {}, stations: a.stations || {}, soil: a.soil || {} },
+      disaster: a.disaster || null,
+    };
   }
 
   function abodeLines(g, open) {
@@ -4880,6 +4931,7 @@
       ].slice(-200),
       activity: g.activityCurrent || null,
       abode: g.abode || null,
+      abodeView: abodeView(g),
     };
   }
 
