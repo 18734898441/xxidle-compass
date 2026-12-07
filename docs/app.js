@@ -1060,6 +1060,28 @@
     return html;
   }
 
+  /** 弹窗里的价格：优先坊市成交/买一（绿），没有就 NPC（红）；数字一律千分位 */
+  function modalPrice(id) {
+    const base = String(id).split('~')[0];
+    const m = (S.snap.market[id] || S.snap.market[base]) || null;
+    let v = null, src = 'none';
+    if (m) {
+      if (m.median != null && (m.trades || 0) >= 3) { v = m.median * (1 - TAX); src = 'market'; }
+      else if (m.bid != null) { v = m.bid * (1 - TAX); src = 'market'; }
+    }
+    if (v == null) {
+      const npc = npcPrice(id);
+      if (npc != null) { v = npc; src = 'npc'; }
+    }
+    if (v == null) {
+      const npc2 = npcPrice(base);
+      if (npc2 != null) { v = npc2; src = 'npc'; }
+    }
+    return { v, src };
+  }
+  const num = (v) => v == null ? '—' : nf(Math.round(v));
+  const priceCls = (src) => src === 'market' ? 'up' : src === 'npc' ? 'down' : 'dim';
+
   function openGearModal(id) {
     const it = S.snap.content.items[id] || {};
     const g = it.gear || {};
@@ -1074,26 +1096,83 @@
       return false;
     });
 
+    /* 一个材料的完整展开：自己的成本 + 它的配方（按批次放大） */
+    const materialRow = (iid, n) => {
+      const nm = materialName(iid);
+      const pi = modalPrice(iid);
+      const line = pi.v != null ? pi.v * n : null;
+      let html = `<div class="kv"><span class="k">${esc(nm)} ×${n}</span>
+        <span class="mono ${priceCls(pi.src)}">${line != null ? num(line) : '—'}</span></div>`;
+      const w = recipeFor(iid);
+      if (!w) {
+        html += `<div class="dim" style="padding-left:12px;font-size:11px">基础材料（采集 / 狩猎掉落）</div>`;
+        return html;
+      }
+      const m2 = String(iid).match(/_q_(uncommon|rare|epic|legendary)$/);
+      const q2 = m2 ? m2[1] : 'ordinary';
+      const qv2 = (w.qualityVariants || {})[q2] || null;
+      const inputs2 = qv2 ? qv2.inputs : (w.inputs || {});
+      const outQty = qv2 ? (qv2.outputs[iid] || 1) : 1;
+      const batch = outQty > 0 ? Math.ceil(n / outQty) : n;
+      let subCost = 0;
+      const subRows = Object.entries(inputs2).map(([mid, mn]) => {
+        const mp = modalPrice(mid);
+        const tot = mp.v != null ? mp.v * mn * batch : null;
+        if (tot != null) subCost += tot;
+        return `<div class="kv" style="padding-left:12px"><span class="k">${esc(materialName(mid))} ×${mn * batch}</span>
+          <span class="mono ${priceCls(mp.src)}">${tot != null ? num(tot) : '—'}</span></div>`;
+      }).join('');
+      const isGather = !Object.keys(inputs2).length;
+      html += `<div style="padding-left:12px;color:#9aa592;font-size:11.5px;margin:1px 0">
+        ↳ ${isGather ? '自己采集' : '自己合成'}：${esc(w.name)} ×${batch} 次（${esc(SKILL_CN[w.skill] || w.skill)}${w.level ? ' Lv.' + w.level : ''} · 单次 ${dur(w.durationMs)}）</div>`;
+      if (isGather) {
+        html += `<div class="kv" style="padding-left:12px"><span class="k dim">自己采集</span><span class="mono up">0（不花灵石，只花时间）</span></div>`;
+      } else {
+        html += subRows;
+        html += `<div class="kv" style="padding-left:12px"><span class="k dim">自己合成合计</span>
+          <span class="mono ${subCost ? 'up' : 'dim'}">${subCost ? num(subCost) : '—'}</span></div>`;
+      }
+      return html;
+    };
+
     const recipeHtml = recipes.length ? recipes.map(w => {
       const qv = (w.qualityVariants || {})[myQ] || null;
       const inputs = qv ? qv.inputs : (w.inputs || {});
-      const rows = Object.entries(inputs).map(([iid, n]) => {
-        const p = priceOf(iid) != null ? priceOf(iid) : priceOf(String(iid).split('~')[0]);
-        return `<div class="kv" data-mat="${esc(iid)}" data-need="${n}" style="cursor:pointer">
-          <span class="k">${esc(materialName(iid))} ×${n}</span>
-          <span class="mono">${p != null ? gold(p * n) : '—'}</span></div>`;
-      }).join('');
-      const cost = Object.entries(inputs).reduce((a, [iid, n]) => {
-        const p = priceOf(iid) != null ? priceOf(iid) : priceOf(String(iid).split('~')[0]);
-        return a + (p != null ? p * n : 0);
-      }, 0);
+      const rows = Object.entries(inputs).map(([iid, n]) => materialRow(iid, n)).join('');
+      let cost = 0, costMake = 0;
+      for (const [iid, n] of Object.entries(inputs)) {
+        const buyp = modalPrice(iid).v;
+        if (buyp != null) cost += buyp * n;
+        const w2 = recipeFor(iid);
+        const w2ins = w2 ? ((w2.qualityVariants || {})[String(iid).match(/_q_(uncommon|rare|epic|legendary)$/) ? String(iid).match(/_q_(uncommon|rare|epic|legendary)$/)[1] : 'ordinary'] || {}).inputs || w2.inputs || {} : null;
+        if (w2 && Object.keys(w2ins).length === 0) {
+          /* 采集类：自己采不花钱 */
+          continue;
+        }
+        if (w2) {
+          const m2 = String(iid).match(/_q_(uncommon|rare|epic|legendary)$/);
+          const q2 = m2 ? m2[1] : 'ordinary';
+          const qv2 = (w2.qualityVariants || {})[q2] || null;
+          const ins2 = qv2 ? qv2.inputs : (w2.inputs || {});
+          const outQty = qv2 ? (qv2.outputs[iid] || 1) : 1;
+          const batch = outQty > 0 ? Math.ceil(n / outQty) : n;
+          for (const [mid, mn] of Object.entries(ins2)) {
+            const mp = modalPrice(mid).v;
+            if (mp != null) costMake += mp * mn * batch;
+          }
+        } else if (buyp != null) {
+          costMake += buyp * n;
+        }
+      }
       const missing = !qv && myQ !== 'ordinary';
-      return `<div style="margin-bottom:8px">
+      return `<div style="margin-bottom:10px">
         <div style="color:#e8cf9a">${esc(w.name)}
           <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} · 单次 ${dur(w.durationMs)}</span>
           <span class="tag" style="margin-left:4px">${esc(QCN[myQ] || myQ)}配方</span></div>
         ${rows}
-        <div class="kv"><span class="k">材料合计</span><span class="mono">${gold(cost)}</span></div>
+        <div class="kv" style="border-top:1px dashed #2a2f28;margin-top:4px;padding-top:4px">
+          <span class="k">直接买材料</span><span class="mono">${num(cost)}</span></div>
+        <div class="kv"><span class="k">自己合成材料</span><span class="mono up">${num(costMake)}</span></div>
         ${missing ? '<div class="dim" style="font-size:11px">这个配方没有该品质的变体，上面显示的是普通品质的材料</div>' : ''}
       </div>`;
     }).join('') : '<div class="dim">没有制作配方（只能靠掉落 / 坊市 / 首领遗宝鉴定）</div>';
@@ -1122,7 +1201,7 @@
 
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
-    bg.innerHTML = `<div class="modal" style="width:min(1040px,96vw)">
+    bg.innerHTML = `<div class="modal" style="width:min(820px,96vw)">
       <div class="hd">${esc(it.name || id)}
         <span class="tag" style="margin-left:8px">${esc(QCN[it.quality] || '')}</span>
         <span class="tag">${esc(SLOT_CN[g.slot] || g.slot || '—')}</span>
@@ -1130,40 +1209,22 @@
         ${g.element ? `<span class="tag">${esc(ELEM_CN[g.element] || g.element)}</span>` : ''}
         ${setInfo ? `<span class="tag warn">${esc(setInfo.name)}</span>` : ''}
       </div>
-      <div class="bd" style="max-height:68vh;overflow:auto;display:grid;grid-template-columns:1.05fr .95fr;gap:16px">
-        <div>
-          <div class="kv"><span class="k">属性</span><span>${esc(statLine)}</span></div>
-          <div class="kv"><span class="k">坊市</span><span class="mono">${m ? `买一 ${m.bid != null ? gold(m.bid) : '—'} · 卖一 ${m.ask != null ? gold(m.ask) : '—'} · 成交中位 ${m.median != null ? gold(m.median) : '—'}` : '<span class="dim">暂无挂单</span>'}</span></div>
-          <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">怎么得到</h4>
-          ${setInfo ? `<div style="margin-bottom:8px;color:#e0b96b">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
-          ${recipeHtml}
-          <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">台账里掉过的地方</h4>
-          <div>${dropHtml}</div>
-        </div>
-        <div style="border-left:1px solid var(--line);padding-left:14px">
-          <h4 style="margin:0 0 8px;color:#cbb994;font-size:12.5px">材料怎么合成</h4>
-          <div id="matPanel" class="dim" style="font-size:11.5px">点左边的材料，这里显示它的合成方式、数量和成本。</div>
-        </div>
+      <div class="bd" style="max-height:70vh;overflow:auto">
+        <div class="kv"><span class="k">属性</span><span>${esc(statLine)}</span></div>
+        <div class="kv"><span class="k">坊市</span><span class="mono">${m ? `买一 ${m.bid != null ? num(m.bid) : '—'} · 卖一 ${m.ask != null ? num(m.ask) : '—'} · 成交中位 ${m.median != null ? num(m.median) : '—'}` : '<span class="dim">暂无挂单</span>'}</span></div>
+        <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">怎么得到</h4>
+        ${setInfo ? `<div style="margin-bottom:8px;color:#e0b96b">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
+        ${recipeHtml}
+        <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">台账里掉过的地方</h4>
+        <div>${dropHtml}</div>
+        <div class="dim" style="margin-top:8px;font-size:11px">价格：<span class="up">绿色</span>=按坊市成交/买一价（已扣 3% 税），<span class="down">红色</span>=没有报价、按商人回收价。</div>
       </div>
       <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
     </div>`;
     document.body.appendChild(bg);
     bg.addEventListener('click', (e) => {
-      if (e.target === bg || e.target.closest('[data-close]')) { bg.remove(); return; }
-      const mat = e.target.closest('[data-mat]');
-      if (mat) {
-        const panel = bg.querySelector('#matPanel');
-        panel.classList.remove('dim');
-        panel.innerHTML = materialBlock(mat.dataset.mat, Number(mat.dataset.need) || 1);
-      }
+      if (e.target === bg || e.target.closest('[data-close]')) bg.remove();
     });
-    /* 默认展开第一个可合成材料 */
-    const firstMat = bg.querySelector('[data-mat]');
-    if (firstMat) {
-      const panel = bg.querySelector('#matPanel');
-      panel.classList.remove('dim');
-      panel.innerHTML = materialBlock(firstMat.dataset.mat, Number(firstMat.dataset.need) || 1);
-    }
   }
 
   /* ---------------- 掉落明细弹窗 ---------------- */
