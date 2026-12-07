@@ -127,7 +127,7 @@
         roots: snap.roots || a.roots || null,
       },
       skills: snap.skills || {}, inventory: snap.inventory || {},
-      gear: snap.gear || {}, abode: snap.abode || null, abodeView: snap.abodeView || null,
+      gear: snap.gear || {}, abode: snap.abode || null, abodeView: snap.abodeView || null, rate: snap.rate || null,
       activity: snap.activity || snap.activityCurrent || null,
       history: Array.isArray(snap.history) ? snap.history : [],
       tpFees: Array.isArray(snap.tpFees) ? snap.tpFees : [],
@@ -645,10 +645,25 @@
         const useOf = outs.map(([id]) => bestUse[id]).filter(Boolean).sort((a, b) => b.perUnit - a.perUnit)[0] || null;
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
         const myLv = skillLevel(sk[w.skill] || 0);
+        /* 正在干这一趟的话，用实测速率（含等级提速/工具/月卡经验） */
+        const rt = (S.snap.rate && S.snap.rate.workId === w.id) ? S.snap.rate : null;
+        let realQtyH = null, realSellH = null;
+        if (rt) {
+          realQtyH = 0; realSellH = 0;
+          for (const [oid] of Object.entries(w.outputs || {})) {
+            const base = String(oid).split('~')[0];
+            const q = rt.itemsPerH[base] || 0;
+            realQtyH += q;
+            const eu = expectedUnitPrice(oid);
+            if (eu.p != null) realSellH += eu.p * q;
+          }
+        }
         return {
-          ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, can: myLv >= (w.level || 1),
+          ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, rt,
+          realQtyH, realSellH, realXpH: rt ? rt.xpPerH : null,
+          can: myLv >= (w.level || 1),
           qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
-          profitH: sell * cyclesH,
+          profitH: (realSellH != null ? realSellH : sell * cyclesH),
           xpH: (w.xp || 0) * cyclesH,
           uses: outs.reduce((s, [id]) => s + (uses[id] || 0), 0),
           mkt: mktAll > 0,
@@ -680,7 +695,7 @@
     return `
     <div class="cards" style="padding:0 0 10px 0">${sumCards}</div>
     <div class="card"><div class="hd"><b>采集 · 每小时产出</b><span class="sp"></span>
-      <span class="dim">价格口径 ${esc(modeLabel())} · 未计等级提速与品质加成</span></div>
+      <span class="dim">价值按坊市价 ${esc(modeLabel())} 计 · 正在采的那一项用实测速率</span></div>
       <div class="toolbar">
         <span class="dim">技能</span>
         ${GATHER_SKILLS.map(([k, cn]) => `<button class="chip ${sel === k ? 'on' : ''}" data-gskill="${k}">${cn}</button>`).join('')}
@@ -697,10 +712,13 @@
         { k: 'outs', t: '产出', raw: r => r.outs.map(([id, q]) => id + '×' + q).join(','), render: r =>
             r.outs.map(([id, q]) => `<span class="tag ${r.mkt ? 'good' : ''}">${esc(materialName(id))} ×${q}</span>`).join(' ')
             + `<div class="dim" style="font-size:11px">单件 ${r.outs.map(([id]) => { const eu = expectedUnitPrice(id); return eu.p != null ? gold(eu.p) : '—'; }).join(' / ')}${r.mixed ? ' <span class="tag good">含品质期望</span>' : ''}</div>` },
-        { k: 'qtyH', t: '件/时', num: true, render: r => nf(r.qtyH, 1) },
-        { k: 'profitH', t: '灵石/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
-        { k: 'xpH', t: '经验/时', num: true, render: r => nf(r.xpH, 0) },
-        { k: 'eff', t: '灵石/经验', num: true, raw: r => r.xpH ? r.profitH / r.xpH : 0, render: r => r.xpH ? nf(r.profitH / r.xpH, 1) : '—' },
+        { k: 'qtyH', t: '件/时', num: true, render: r => r.realQtyH != null
+            ? `<b class="up">${nf(r.realQtyH, 1)}</b> <span class="tag good">实测</span>`
+            : nf(r.qtyH, 1) },
+        { k: 'xpH', t: '经验/时', num: true, render: r => r.realXpH != null
+            ? `<b class="up">${nf(r.realXpH, 0)}</b>`
+            : nf(r.xpH, 0) },
+        { k: 'profitH', t: '价值/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
         { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
         { k: 'useOf', t: '做成什么最赚', raw: r => r.useOf ? r.useOf.perUnit : 0, render: r => r.useOf
             ? `<span data-craftgo="${esc(r.useOf.id)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)"
