@@ -11,7 +11,9 @@
   const HIST_KEY = 'compass-pricehist-v1';
   const SET_KEY = 'compass-settings-v1';
   const TAX = 0.03;
-  const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝']];
+  const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝'], ['paper', '宣纸']];
+  const LAYOUTS = [['table', '表格'], ['card', '卡片']];
+  const COLS = [['normal', '标准'], ['minimal', '极简']];
   const DENSITY = [['normal', '标准'], ['compact', '紧凑']];
 
   const S = {
@@ -630,6 +632,29 @@
     </div>`;
   }
 
+  /* 狩猎区域卡片视图 */
+  function combatCards(rows) {
+    return `<div class="cards">${rows.map(r => {
+      const myRoot = (S.set.myRoots || S.snap.account.roots || {}).primary || '';
+      const counter = KEEPS[myRoot];
+      const elems = (r.elems || []).map(e => `<span class="tag ${e === counter ? 'good' : ''}">${ELEM_CN[e] || e}</span>`).join(' ');
+      return `<div class="acard">
+        <div class="t"><b>${esc(r.name)}</b>
+          ${r.realm ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)}</span>` : ''}
+          ${elems}${counter && (r.elems || []).includes(counter) ? ' <span class="tag good">克制</span>' : ''}
+        </div>
+        ${r.unvisited ? '<div class="dim" style="font-size:11.5px">还没打过，去一次就有数据</div>' : `
+          <div class="net ${r.netMktH >= 0 ? '' : 'neg'}">${gold(r.netMktH)}<span class="dim" style="font-size:11px"> /时（坊市）</span></div>
+          <div class="kv"><span class="k">卖 NPC</span><span class="mono">${gold(r.netNpcH)}</span></div>
+          <div class="kv"><span class="k">灵石掉落</span><span class="mono">${gold(r.realH)}</span></div>
+          <div class="kv"><span class="k">物品·坊市</span><span class="mono">${r.mktCover ? gold(r.goodsMktH) : '无成交'}</span></div>
+          <div class="kv"><span class="k">消耗</span><span class="mono down">${gold(r.costH)}</span></div>
+          <div class="kv"><span class="k">击杀/时</span><span class="mono">${nf(r.killsH, 0)}</span></div>
+          <div class="kv"><span class="k">样本</span><span class="mono">${dur(r.hours * 3600000)}</span></div>`}
+      </div>`;
+    }).join('')}</div>`;
+  }
+
   /* ---------------- 视图：洞府 ---------------- */
   const FAC_CN = { stove: '丹炉', cauldron: '灶台', forge: '熔炉', bench: '百工案', talisman: '符案', anvil: '锻造台' };
   const SOIL_CN = { gate: '望仙门', north: '北坡', southEast: '东南', southWest: '西南', northEast: '东北', northWest: '西北', south: '南坡' };
@@ -989,7 +1014,13 @@
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
         <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 净·坊市=灵石+物品卖坊市−消耗 · 净·NPC=物品直接卖商人</span>
       </div>
-      ${gains.length ? table([
+      ${gains.length ? (S.set.layout === 'card' ? combatCards(gains) : table(S.set.cols === 'minimal' ? [
+        { k: 'name', t: '区域', render: r => `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)">${esc(r.name)}</span>` },
+        { k: 'band', t: '境界', render: r => r.realm ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)}</span>` : '<span class="dim">—</span>' },
+        { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
+        { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
+        { k: 'hours', t: '样本', num: true, render: r => r.unvisited ? '<span class="tag">没打过</span>' : dur(r.hours * 3600000) },
+      ] : [
         { k: 'name', t: '区域', render: r => {
             const spawn = r.kinds.length ? ` · 刷：${r.kinds.map(k => k[0] + (k[3] ? '×' + k[3] : '')).join('、')}` : '';
             return `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)" title="点开看掉落明细${esc(spawn)}">${esc(r.name)}</span>`;
@@ -1018,8 +1049,9 @@
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
         { k: 'hours', t: '样本', num: true, render: r => r.unvisited ? '<span class="tag">没打过</span>' : dur(r.hours * 3600000) },
-      ], gains, 'combat', { by: 'netMktH', dir: -1 }) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
+      ], gains, 'combat', { by: 'netMktH', dir: -1 })) : '<div class="bd dim">这个范围里没有正收益的狩猎样本</div>'}
     </div>
+
     ${losses.length ? `<div class="card"><div class="hd"><b>倒贴的区域（${losses.length}）</b><span class="sp"></span>
       <span class="dim">净收益为负，单独列出不混进上面的收益榜</span></div>
       ${table([
@@ -1141,7 +1173,8 @@
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm,
-      combatUnvis: S.set.combatUnvis, theme: S.set.theme, density: S.set.density });
+      combatUnvis: S.set.combatUnvis, theme: S.set.theme, density: S.set.density,
+      layout: S.set.layout, cols: S.set.cols });
   }
 
   /** 材料名：普通款直接查，品质变体（xxx_q_legendary）用「传说+基础名」拼出来 */
@@ -1451,6 +1484,16 @@
           ${DENSITY.map(([k, n]) => `<button class="chip ${(S.set.density || 'normal') === k ? 'on' : ''}" data-density-pick="${k}"
             style="margin:3px 4px 3px 0;padding:3px 10px">${n}</button>`).join('')}
         </div>
+        <div style="margin-top:8px">
+          <span class="dim">布局</span>
+          ${LAYOUTS.map(([k, n]) => `<button class="chip ${(S.set.layout || 'table') === k ? 'on' : ''}" data-layout-pick="${k}"
+            style="margin:3px 4px 3px 0;padding:3px 10px">${n}</button>`).join('')}
+        </div>
+        <div style="margin-top:8px">
+          <span class="dim">列数</span>
+          ${COLS.map(([k, n]) => `<button class="chip ${(S.set.cols || 'normal') === k ? 'on' : ''}" data-cols-pick="${k}"
+            style="margin:3px 4px 3px 0;padding:3px 10px">${n}</button>`).join('')}
+        </div>
         <div class="dim" style="margin-top:10px;font-size:11px">只改颜色与行距，不改数据；选择会记住。</div>
       </div>
       <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
@@ -1467,12 +1510,11 @@
         return;
       }
       const d = e.target.closest('[data-density-pick]');
-      if (d) {
-        S.set.density = d.dataset.densityPick;
-        applyTheme();
-        bg.remove();
-        render();
-      }
+      if (d) { S.set.density = d.dataset.densityPick; applyTheme(); bg.remove(); render(); return; }
+      const ly = e.target.closest('[data-layout-pick]');
+      if (ly) { S.set.layout = ly.dataset.layoutPick; applyTheme(); bg.remove(); render(); return; }
+      const cl = e.target.closest('[data-cols-pick]');
+      if (cl) { S.set.cols = cl.dataset.colsPick; applyTheme(); bg.remove(); render(); }
     });
   }
 
@@ -1634,6 +1676,8 @@
     if (s.combatUnvis !== undefined) S.set.combatUnvis = s.combatUnvis;
     if (s.theme) S.set.theme = s.theme;
     if (s.density) S.set.density = s.density;
+    if (s.layout) S.set.layout = s.layout;
+    if (s.cols) S.set.cols = s.cols;
     applyTheme();
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
