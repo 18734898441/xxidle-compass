@@ -193,6 +193,8 @@
     });
     const head = cols.map(c => `<th class="${c.num ? 'num' : ''}" data-t="${id}" data-k="${c.k}">${c.t}${st.by === c.k ? `<span class="ar">${st.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('');
     const body = sorted.slice(0, 600).map(r => '<tr>' + cols.map(c => {
+      /* 没样本的区域：数字列留白，别显示成 0 让人误解 */
+      if (r.__blank && c.num && c.k !== 'hours') return `<td class="${c.num ? 'num' : ''}"><span class="dim">—</span></td>`;
       const v = c.render ? c.render(r) : esc(r[c.k]);
       return `<td class="${c.num ? 'num' : ''}">${v}</td>`;
     }).join('') + '</tr>').join('');
@@ -1065,7 +1067,7 @@
 
   function viewCombat() {
     if (!S.snap) return emptyBox();
-    const win = S.set.combatWin || '3d';
+    const win = S.set.combatWin || 'last';
     /* 时间范围：
        current = 当前这一挂（最后一段，真正在打的）
        today / yesterday = 按本地 0 点切日
@@ -1073,12 +1075,21 @@
     const ref = S.snap.at || Date.now();
     const dayStart = new Date(ref); dayStart.setHours(0, 0, 0, 0);
     const DS = dayStart.getTime();
-    const WIN_MS = { current: 0, today: 0, yesterday: 0, '24h': 864e5, '3d': 3 * 864e5, '7d': 7 * 864e5, all: 0 };
+    const WIN_MS = { current: 0, last: 0, today: 0, yesterday: 0, '3d': 3 * 864e5, '7d': 7 * 864e5, all: 0 };
     let winFrom = 0, winTo = Infinity;
     if (win === 'today') winFrom = DS;
     else if (win === 'yesterday') { winFrom = DS - 864e5; winTo = DS; }
     else if (WIN_MS[win]) winFrom = ref - WIN_MS[win];
     const lastSeg = new Map();
+    if (win === 'last') {
+      /* 每个区域各自最新的一段：不管多久以前，用来横向比各地收益 */
+      for (const e of S.snap.history) {
+        if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) continue;
+        if ((e.toAt || 0) - (e.fromAt || 0) <= 0) continue;
+        const cur = lastSeg.get(e.workId);
+        if (!cur || (e.toAt || 0) > (cur.toAt || 0)) lastSeg.set(e.workId, e);
+      }
+    }
     if (win === 'current') {
       /* 当前这一挂 = toAt 最新的那段（且必须是最近 6 小时内的，免得挂着旧数据冒充当前） */
       let best = null;
@@ -1130,7 +1141,7 @@
 
     const scope = S.snap.history.filter(e => {
       if (!e || !e.workId || !e.workId.startsWith('hunt_') || e.workId.startsWith('hunt_b_')) return false;
-      if (win === 'current') return lastSeg.get(e.workId) === e;
+      if (win === 'current' || win === 'last') return lastSeg.get(e.workId) === e;
       const from = e.fromAt || 0, to = e.toAt || 0;
       if (winFrom && to < winFrom) return false;
       if (winTo !== Infinity && from >= winTo) return false;
@@ -1320,14 +1331,14 @@
           elems: (S.snap.content.terrElem || {})[tidRaw] || [],
           kinds: (S.snap.content.terrKinds || {})[tidRaw] || [],
           name, kills: 0, cultH: 0, realH: 0, goodsMktH: 0, goodsNpcH: 0, perKill: 0,
-          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true,
+          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true, __blank: true,
           ever: everHunted.has(tidRaw), qty: {},
         });
       }
       unvis.sort((a, b) => (b.ever ? 1 : 0) - (a.ever ? 1 : 0) || a.band - b.band || a.name.localeCompare(b.name, 'zh-CN'));
     }
     const rows = visited.concat(unvis);
-    const winLabel = { current: '当前一段', today: '今天', yesterday: '昨天', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
+    const winLabel = { current: '当前一段', last: '最近一次', today: '今天', yesterday: '昨天', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
     /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
     const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realmId === realmIdSel);
     const gainsVisited = pool.filter(r => !r.unvisited && r.netMktH >= 0);
@@ -1343,6 +1354,7 @@
         <span class="dim" style="margin-left:8px">怪物境界</span>
         <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
+        ${win === 'current' ? '<span class="dim" style="font-size:11px;color:var(--gold)">· 当前一段只算正在打的那场，横向对比请用「最近一次」或「近 3 天」</span>' : ''}
         <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 净·坊市=灵石+物品卖坊市−消耗 · 净·NPC=物品直接卖商人</span>
       </div>
       ${gains.length ? (S.set.layout === 'card' ? combatCards(gains) : table(S.set.cols === 'minimal' ? [
