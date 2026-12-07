@@ -1307,7 +1307,8 @@
         qty: o.qty, hours: h, wid: o.wid,
         netNpcH: (o.stones + o.itemsNpc - o.cost - o.fees - o.tp) / h,
         perKill: o.kills ? o.stones / o.kills : 0,
-        costH: (o.cost + o.fees) / h,
+        costH: o.cost / h,        /* 只算吃掉的丹药/补给 */
+        feesH: o.fees / h,        /* 储物袋满后驿柜中转物品的费用（筑基 20 / 金丹 50 灵石·趟） */
         tpH: o.tp / h,
         killsH: o.kills / h, hours: h,
       };
@@ -1331,7 +1332,7 @@
           elems: (S.snap.content.terrElem || {})[tidRaw] || [],
           kinds: (S.snap.content.terrKinds || {})[tidRaw] || [],
           name, kills: 0, cultH: 0, realH: 0, goodsMktH: 0, goodsNpcH: 0, perKill: 0,
-          costH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true, __blank: true,
+          costH: 0, feesH: 0, tpH: 0, netMktH: 0, netNpcH: 0, hours: 0, unvisited: true, __blank: true,
           ever: everHunted.has(tidRaw), qty: {},
         });
       }
@@ -1389,6 +1390,9 @@
           } },
         { k: 'goodsNpcH', t: '物品·NPC/时', num: true, render: r => `<span class="dim">${gold(r.goodsNpcH)}</span>` },
         { k: 'costH', t: '消耗/时', num: true, render: r => `<span class="down">${gold(r.costH)}</span>` },
+        { k: 'feesH', t: '驿柜费/时', num: true, render: r => r.feesH
+            ? `<span class="down" title="储物袋满后经驿柜中转物品：筑基 20 / 金丹 50 灵石·趟">${gold(r.feesH)}</span>`
+            : '<span class="dim">—</span>' },
         { k: 'tpH', t: '传送费/时', num: true, render: r => r.tpH ? `<span class="down">${gold(r.tpH)}</span>` : '<span class="dim">—</span>' },
         { k: 'netMktH', t: '净·坊市/时', num: true, render: r => `<span class="${r.netMktH >= 0 ? 'up' : 'down'}">${gold(r.netMktH)}</span>` },
         { k: 'netNpcH', t: '净·NPC/时', num: true, render: r => `<span class="${r.netNpcH >= 0 ? 'up' : 'down'}">${gold(r.netNpcH)}</span>` },
