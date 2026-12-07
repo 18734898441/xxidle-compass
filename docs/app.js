@@ -97,6 +97,7 @@
       id: w.id, name: w.name || w.id, skill: w.skill || '', kind: w.kind || 'gathering',
       level: Number(w.level) || 1, durationMs: Number(w.durationMs) || 0, xp: Number(w.xp) || 0,
       inputs: w.inputs || {}, outputs: w.outputs || {},
+      qualityVariants: w.qualityVariants || null,
     }));
     const market = {};
     for (const [id, r] of Object.entries(snap.market || {})) {
@@ -996,6 +997,18 @@
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm });
   }
 
+  /** 材料名：普通款直接查，品质变体（xxx_q_legendary）用「传说+基础名」拼出来 */
+  function materialName(id) {
+    const itemsT = S.snap.content.items || {};
+    if (itemsT[id] && itemsT[id].name) return itemsT[id].name;
+    const m = String(id).match(/^(.+)_q_(uncommon|rare|epic|legendary)$/);
+    if (m) {
+      const base = itemsT[m[1]];
+      if (base && base.name) return (QCN[m[2]] || '') + base.name;
+    }
+    return id;
+  }
+
   /* ---------------- 装备获取方式弹窗 ---------------- */
   function openGearModal(id) {
     const it = S.snap.content.items[id] || {};
@@ -1012,17 +1025,28 @@
       }
       return false;
     });
+    /* 品质决定材料：每个配方都有 qualityVariants，传说件要传说材料，不能按普通件算 */
+    const myQ = it.quality || 'ordinary';
     const recipeHtml = recipes.length ? recipes.map(w => {
-      const rows = Object.entries(w.inputs || {}).map(([iid, n]) => {
-        const nm = (S.snap.content.items[iid] || {}).name || iid;
-        const p = priceOf(iid);
+      const qv = (w.qualityVariants || {})[myQ] || null;
+      const inputs = qv ? qv.inputs : (w.inputs || {});
+      const rows = Object.entries(inputs).map(([iid, n]) => {
+        const nm = materialName(iid);
+        const p = priceOf(iid) != null ? priceOf(iid) : priceOf(String(iid).split('~')[0]);
         return `<div class="kv"><span class="k">${esc(nm)} ×${n}</span><span class="mono">${p != null ? gold(p * n) : '—'}</span></div>`;
       }).join('');
-      const cost = Object.entries(w.inputs || {}).reduce((a, [iid, n]) => { const p = priceOf(iid); return a + (p != null ? p * n : 0); }, 0);
+      const cost = Object.entries(inputs).reduce((a, [iid, n]) => {
+        const p = priceOf(iid) != null ? priceOf(iid) : priceOf(String(iid).split('~')[0]);
+        return a + (p != null ? p * n : 0);
+      }, 0);
+      const missing = !qv && myQ !== 'ordinary';
       return `<div style="margin-bottom:8px">
-        <div style="color:#e8cf9a">${esc(w.name)} <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} · 单次 ${dur(w.durationMs)}</span></div>
+        <div style="color:#e8cf9a">${esc(w.name)}
+          <span class="dim">· ${esc(SKILL_CN[w.skill] || w.skill)} · 单次 ${dur(w.durationMs)}</span>
+          <span class="tag" style="margin-left:4px">${esc(QCN[myQ] || myQ)}配方</span></div>
         ${rows}
         <div class="kv"><span class="k">材料合计</span><span class="mono">${gold(cost)}</span></div>
+        ${missing ? '<div class="dim" style="font-size:11px">这个配方没有该品质的变体，上面显示的是普通品质的材料</div>' : ''}
       </div>`;
     }).join('') : '<div class="dim">没有制作配方（只能靠掉落 / 坊市 / 首领遗宝鉴定）</div>';
 
