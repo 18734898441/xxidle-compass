@@ -198,6 +198,34 @@ html[data-theme="paper"] .card>.hd b{color:#3a3128}
 html[data-theme="paper"] .kpi b{color:#2b2620}
 html[data-theme="paper"] .card{background:var(--panel);border-color:var(--line)}
 html[data-theme="paper"] .scroll{background:var(--panel)}
+
+/* ---------- 导航副标题 ---------- */
+.nav a{align-items:center}
+.nav a .nw{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.nav a .nw1{font-size:12.5px}
+.nav a .nw2{font-size:9.5px;color:var(--muted);opacity:.72;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- 天机（薄荷绿 · 现代圆角） ---------- */
+html[data-theme="tianji"]{
+  --bg:#080c0b; --panel:#0c1311; --panel2:#101917; --line:#24322c; --line2:#2f4139;
+  --ink:#e8f1ec; --muted:#8ba197; --dim:#5f736a; --gold:#7ee7b0; --gold2:#c9f7dd;
+  --jade:#7ee7b0; --red:#e0728a; --blue:#8fb8d4;
+}
+html[data-theme="tianji"] body{font-family:Inter,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+  background-image:radial-gradient(900px 480px at 12% -10%, rgba(70,190,140,.10), transparent 60%)}
+html[data-theme="tianji"] .card,html[data-theme="tianji"] .charcard,html[data-theme="tianji"] .acard,
+html[data-theme="tianji"] .modal{border-radius:12px}
+html[data-theme="tianji"] .btn,html[data-theme="tianji"] .chip{border-radius:8px}
+html[data-theme="tianji"] .nav a{border-radius:8px;margin:1px 6px;padding-left:8px}
+html[data-theme="tianji"] .nav a.on{background:rgba(126,231,176,.13);border-color:transparent;color:#d9fbe9}
+html[data-theme="tianji"] .nav a.on .nw2{color:#9df0c4;opacity:.9}
+html[data-theme="tianji"] .nav a.on .ic{color:#7ee7b0}
+html[data-theme="tianji"] th{background:transparent;color:var(--muted);font-weight:500;letter-spacing:.04em}
+html[data-theme="tianji"] td{border-bottom:1px solid rgba(36,50,44,.7)}
+html[data-theme="tianji"] .tag{border-radius:6px}
+html[data-theme="tianji"] .btn.primary,html[data-theme="tianji"] .chip.on{background:rgba(126,231,176,.16);border-color:rgba(126,231,176,.45);color:#d9fbe9}
+html[data-theme="tianji"] .side{background:#0a100e}
+html[data-theme="tianji"] .top{background:rgba(8,12,11,.86);backdrop-filter:blur(8px)}
 </style>
 </head>
 <body>
@@ -223,6 +251,6 @@ html[data-theme="paper"] .scroll{background:var(--panel)}
   </div>
 </div>
 <input type="file" id="file" accept=".json" hidden>
-<script src="app.js?v=202612072214"></script>
+<script src="app.js?v=202612072220"></script>
 </body>
 </html>
