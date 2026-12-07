@@ -133,6 +133,7 @@
         terrElem: content.terrElem || snap.terrElem || {},
         terrKinds: content.terrKinds || snap.terrKinds || {},
         bossSets: content.bossSets || snap.bossSets || {},
+        bossItems: content.bossItems || snap.bossItems || [],
       },
     };
   }
@@ -1144,6 +1145,23 @@
     const dropHtml = Object.entries(drops).sort((a, b) => b[1] - a[1]).slice(0, 8)
       .map(([nm, n]) => `<span class="tag">${esc(nm)} ×${nf(n)}</span>`).join(' ') || '<span class="dim">台账里没有这件的掉落记录</span>';
 
+    /* 首领材料：配方里属于首领掉落池的，把来源写清楚 */
+    const bossSet = new Set(S.snap.content.bossItems || []);
+    const bossMats = Object.entries(firstInputs).filter(([iid]) => bossSet.has(String(iid).split('~')[0]) || bossSet.has(iid));
+    const bossSrcHtml = bossMats.length ? `<h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">首领材料怎么来</h4>
+      ${bossMats.map(([iid, n]) => {
+        const base = String(iid).split('~')[0];
+        const itm = S.snap.content.items[base] || S.snap.content.items[iid] || {};
+        const desc = (itm.description || '').trim();
+        const isSoul = /精魄|灵核/.test(itm.name || '') || /精魄/.test(desc);
+        return `<div style="margin-bottom:6px;font-size:11.5px">
+          <span style="color:#e8cf9a">${esc(materialName(iid))} ×${n}</span>
+          <span class="tag" style="margin-left:4px">${isSoul ? '首领精魄' : '首领战利品'}</span>
+          <div class="dim" style="margin-top:1px">来源：击败区域首领掉落${isSoul ? '（不常得，商人不收，可坊市交易）' : '（首领战利品池）'}</div>
+          ${desc ? `<div class="dim" style="margin-top:1px">${esc(desc)}</div>` : ''}
+        </div>`;
+      }).join('')}` : '';
+
     const m = S.snap.market[id] || S.snap.market[baseId] || null;
     const statLine = [['攻击', st.attack], ['防御', st.defence], ['气血', st.health], ['灵力', st.mana], ['命中', st.accuracy], ['闪避', st.evasion]]
       .filter(([, v]) => v).map(([k, v]) => `${k} ${nf(v, 2)}`).join(' · ') || '无战斗属性';
@@ -1165,6 +1183,7 @@
           <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">怎么得到</h4>
           ${setInfo ? `<div style="margin-bottom:8px;color:#e0b96b">首领遗宝：在炼器台「鉴宝洗练」消耗灵石鉴定成「${esc(setInfo.name)}」部件（不绑定，可交易）</div>` : ''}
           ${recipeHtml}
+          ${bossSrcHtml}
           <h4 style="margin:12px 0 6px;color:#cbb994;font-size:12.5px">台账里掉过的地方</h4>
           <div>${dropHtml}</div>
           <div class="dim" style="margin-top:10px;font-size:11px">价格：<span class="up">绿色</span>=坊市成交/买一价（扣 3% 税），<span class="down">红色</span>=无报价按 NPC。</div>
