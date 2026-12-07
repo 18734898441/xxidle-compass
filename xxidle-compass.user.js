@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.9.1
+// @version      1.9.2
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.9.1';
+  const SCRIPT_VER = '1.9.2';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -4750,6 +4750,11 @@
     const works = ((C && C.works) || []).map(w => {
       for (const id of Object.keys(w.inputs || {})) used.add(id);
       for (const id of Object.keys(w.outputs || {})) used.add(id);
+      /* 品质变体的材料/产物（传说庚金锭这类）也要带上，否则站点查不到名字和价格 */
+      for (const v of Object.values(w.qualityVariants || {})) {
+        for (const id of Object.keys((v && v.inputs) || {})) used.add(id);
+        for (const id of Object.keys((v && v.outputs) || {})) used.add(id);
+      }
       return {
         id: w.id, name: w.name, skill: w.skill, kind: w.kind || 'gathering',
         level: w.level, durationMs: w.durationMs, xp: w.xp,
