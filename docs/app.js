@@ -620,10 +620,25 @@
     return out;
   }
 
+  /* 从「正在采的这一项」反推该技能的提速倍率：等级提速 / 工具加成 对所有同技能采点都生效 */
+  function skillFactors() {
+    const rt = S.snap && S.snap.rate;
+    if (!rt) return {};
+    const w = (S.snap.content.works || []).find(x => x.id === rt.workId);
+    if (!w || !w.durationMs) return {};
+    const baseCycles = 3600000 / w.durationMs;
+    const speed = baseCycles > 0 ? rt.cyclesPerH / baseCycles : 1;
+    const baseXp = w.xp || 0;
+    const realXpPer = rt.cyclesPerH > 0 ? rt.xpPerH / rt.cyclesPerH : baseXp;
+    const xpMul = baseXp > 0 ? realXpPer / baseXp : 1;
+    return { [w.skill]: { speed, xpMul, from: w.name, at: rt.at } };
+  }
+
   function gatheringRows(skill) {
     const works = S.snap.content.works || [];
     const sk = S.snap.skills || {};
     const bestUse = bestUseIndex();
+    const fac = skillFactors();
     /* 每种材料的用途数：有多少配方拿它当原料 */
     const uses = {};
     for (const w of works) for (const id of Object.keys(w.inputs || {})) uses[id] = (uses[id] || 0) + 1;
@@ -645,6 +660,7 @@
         const useOf = outs.map(([id]) => bestUse[id]).filter(Boolean).sort((a, b) => b.perUnit - a.perUnit)[0] || null;
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
         const myLv = skillLevel(sk[w.skill] || 0);
+        const f = fac[w.skill] || null;
         /* 正在干这一趟的话，用实测速率（含等级提速/工具/月卡经验） */
         const rt = (S.snap.rate && S.snap.rate.workId === w.id) ? S.snap.rate : null;
         let realQtyH = null, realSellH = null;
@@ -658,12 +674,15 @@
             if (eu.p != null) realSellH += eu.p * q;
           }
         }
+        const estQtyH = (!rt && f) ? (Object.values(w.outputs || {}).reduce((s, q) => s + Number(q || 0), 0) * cyclesH * f.speed) : null;
+        const estXpH = (!rt && f) ? ((w.xp || 0) * cyclesH * f.speed * f.xpMul) : null;
         return {
-          ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, rt,
+          ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, rt, f,
+          estQtyH, estXpH,
           realQtyH, realSellH, realXpH: rt ? rt.xpPerH : null,
           can: myLv >= (w.level || 1),
           qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
-          profitH: (realSellH != null ? realSellH : sell * cyclesH),
+          profitH: (realSellH != null ? realSellH : (estQtyH != null ? (sell / (Object.values(w.outputs || {}).reduce((s, q) => s + Number(q || 0), 0) || 1)) * estQtyH : sell * cyclesH)),
           xpH: (w.xp || 0) * cyclesH,
           uses: outs.reduce((s, [id]) => s + (uses[id] || 0), 0),
           mkt: mktAll > 0,
@@ -714,9 +733,12 @@
             + `<div class="dim" style="font-size:11px">单件 ${r.outs.map(([id]) => { const eu = expectedUnitPrice(id); return eu.p != null ? gold(eu.p) : '—'; }).join(' / ')}${r.mixed ? ' <span class="tag good">含品质期望</span>' : ''}</div>` },
         { k: 'qtyH', t: '件/时', num: true, render: r => r.realQtyH != null
             ? `<b class="up">${nf(r.realQtyH, 1)}</b> <span class="tag good">实测</span>`
-            : nf(r.qtyH, 1) },
+            : r.estQtyH != null
+              ? `<b style="color:var(--gold2)">${nf(r.estQtyH, 1)}</b> <span class="tag">推算</span>`
+              : nf(r.qtyH, 1) },
         { k: 'xpH', t: '经验/时', num: true, render: r => r.realXpH != null
             ? `<b class="up">${nf(r.realXpH, 0)}</b>`
+            : r.estXpH != null ? `<b style="color:var(--gold2)">${nf(r.estXpH, 0)}</b>`
             : nf(r.xpH, 0) },
         { k: 'profitH', t: '价值/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
         { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
