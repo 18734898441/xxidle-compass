@@ -392,6 +392,7 @@
 
   function gatheringRows(skill) {
     const works = S.snap.content.works || [];
+    const sk = S.snap.skills || {};
     /* 每种材料的用途数：有多少配方拿它当原料 */
     const uses = {};
     for (const w of works) for (const id of Object.keys(w.inputs || {})) uses[id] = (uses[id] || 0) + 1;
@@ -408,8 +409,9 @@
           mktAll += priceRatio(id);
         }
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
+        const myLv = skillLevel(sk[w.skill] || 0);
         return {
-          ...w, outs, sell, cyclesH,
+          ...w, outs, sell, cyclesH, myLv, can: myLv >= (w.level || 1),
           qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
           profitH: sell * cyclesH,
           xpH: (w.xp || 0) * cyclesH,
@@ -436,7 +438,7 @@
           <span class="mono">${rs.length} 个采点</span></div>
         <div class="net" style="font-size:16px">${top ? gold(top.profitH) : '—'}<span class="dim" style="font-size:11px"> /时（坊市）</span></div>
         <div class="kv"><span class="k">最高点</span><span class="mono">${top ? esc(top.name) : '—'}</span></div>
-        <div class="kv"><span class="k">经验</span><span class="mono">${nf(skills[k] || 0, 0)}</span></div>
+        <div class="kv"><span class="k">你的等级</span><span class="mono">Lv.${skillLevel(skills[k] || 0)}</span></div>
       </div>`;
     }).join('');
 
@@ -451,9 +453,11 @@
         <span class="dim">共 ${rows.length} 个采点${best ? ` · 最高 ${gold(best.profitH)}/时` : ''}</span>
       </div>
       ${rows.length ? table([
-        { k: 'name', t: '采点' },
+        { k: 'name', t: '采点', render: r => r.can
+            ? esc(r.name)
+            : `${esc(r.name)} <span class="tag down">差 ${r.level - r.myLv} 级</span>` },
         { k: 'skillCn', t: '技能' },
-        { k: 'level', t: '需等级', num: true, render: r => `<span class="tag">Lv.${r.level}</span>` },
+        { k: 'level', t: '需等级', num: true, render: r => `<span class="tag ${r.can ? 'good' : ''}">Lv.${r.level}</span>` },
         { k: 'durationMs', t: '单次', num: true, render: r => dur(r.durationMs) },
         { k: 'outs', t: '产出', raw: r => r.outs.map(([id, q]) => id + '×' + q).join(','), render: r =>
             r.outs.map(([id, q]) => `<span class="tag ${r.mkt ? 'good' : ''}">${esc(materialName(id))} ×${q}</span>`).join(' ')
