@@ -136,6 +136,7 @@
         bossSets: content.bossSets || snap.bossSets || {},
         bossItems: content.bossItems || snap.bossItems || [],
         bossTerrs: content.bossTerrs || snap.bossTerrs || [],
+        bandRealm: content.bandRealm || snap.bandRealm || {},
       },
     };
   }
@@ -196,11 +197,20 @@
   }
 
   const ELEM_CN = { metal: '金', wood: '木', water: '水', fire: '火', earth: '土' };
-  const BAND_REALM = { 1: '炼气', 2: '炼气', 3: '筑基', 4: '筑基', 5: '金丹', 6: '金丹', 7: '元婴' };
+  /* 档位→推荐境界：以游戏里的表为准（1-3 炼气、4-5 筑基、6 金丹、7 元婴） */
+  const REALM_TAG = { '炼气': '', '筑基': 'good', '金丹': 'warn', '元婴': 'bad' };
+  const REALM_ID_CN = { ningqi: '炼气', zhuji: '筑基', jindan: '金丹', yuanying: '元婴' };
+  function bandInfo(band) {
+    const rec = ((S.snap && S.snap.content && S.snap.content.bandRealm) || {})[band];
+    if (rec && rec.realmId) {
+      const cn = REALM_ID_CN[rec.realmId] || rec.realmId;
+      return { realmId: rec.realmId, realm: cn, label: cn + ' ' + rec.from + '–' + rec.to };
+    }
+    return { realmId: '', realm: '', label: '' };
+  }
   /* 五行相克：金→木→土→水→火→金 */
   const KEEPS = { metal: 'wood', wood: 'earth', earth: 'water', water: 'fire', fire: 'metal' };
-  const REALM_TAG = { 炼气: '', 筑基: 'good', 金丹: 'warn', 元婴: 'bad' };
-  function huntTerrName(wid) {
+    function huntTerrName(wid) {
     const tid = String(wid || '').replace(/^hunt_/, '');
     const terr = (S.snap && S.snap.content && S.snap.content.terr) || {};
     if (!terr[tid]) return '';
@@ -812,7 +822,9 @@
       const terr = S.snap.content.terr || {}, bands = S.snap.content.terrBand || {}, elems = S.snap.content.terrElem || {};
       const kinds = (S.snap.content.terrKinds || {})[tid] || [];
       return {
-        tid, band: bands[tid] || 0, realm: BAND_REALM[bands[tid]] || '',
+        tid, band: bands[tid] || 0,
+        realmId: bandInfo(bands[tid] || 0).realmId,
+        realm: bandInfo(bands[tid] || 0).label,
         elems: elems[tid] || [], kinds,
         name: terr[tid] || tid, kills: o.kills,
         cultH: o.cult / h,
@@ -832,7 +844,8 @@
     const winLabel = { last: '最近一段', '1h': '近 1 时', '6h': '近 6 时', '24h': '近 24 时', '3d': '近 3 天', '7d': '近 7 天', all: '全部' };
     /* 负收益（倒贴）不混进收益榜，单独一张卡；多半是样本太短或补给倒挂 */
     const realmSel2 = S.set.combatRealm || 'all';
-    const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realm === realmSel2);
+    const realmIdSel = { '炼气': 'ningqi', '筑基': 'zhuji', '金丹': 'jindan', '元婴': 'yuanying' }[realmSel2] || null;
+    const pool = realmSel2 === 'all' ? rows : rows.filter(r => r.realmId === realmIdSel);
     const gains = pool.filter(r => r.netMktH >= 0);
     const losses = pool.filter(r => r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
     window.__compassDropRows = pool;
@@ -852,7 +865,7 @@
             return `<span data-drop="${esc(r.wid)}" style="cursor:pointer;border-bottom:1px dashed #445" title="点开看掉落明细${esc(spawn)}">${esc(r.name)}</span>`;
           } },
         { k: 'band', t: '妖兽境界', render: r => r.realm
-            ? `<span class="tag ${REALM_TAG[r.realm] || ''}">${r.realm}·${r.band}档</span>`
+            ? `<span class="tag ${REALM_TAG[REALM_ID_CN[r.realmId]] || ''}">${esc(r.realm)} · ${r.band}档</span>`
             : '<span class="dim">—</span>' },
         { k: 'elems', t: '妖兽五行', raw: r => r.elems.join(','), render: r => {
             if (!r.elems.length) return r.kinds.length ? '<span class="tag">人形</span>' : '<span class="dim">—</span>';
