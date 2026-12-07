@@ -12,6 +12,22 @@
   --jade:#7fd6a5; --red:#d97380; --blue:#8fb8d4;
   color-scheme:dark;
 }
+/* ---------- 配色风格 ---------- */
+html[data-theme="jade"]{
+  --bg:#08100d; --panel:#0e1713; --panel2:#121b17; --line:#1e2f27; --line2:#294135;
+  --ink:#e2efe7; --muted:#7f948a; --dim:#566c60; --gold:#7fd6a5; --gold2:#c8f1d9;
+  --jade:#9be8bd; --red:#d97380; --blue:#8fb8d4;
+}
+html[data-theme="cinnabar"]{
+  --bg:#100b09; --panel:#17100d; --panel2:#1d1411; --line:#2e211b; --line2:#3d2b22;
+  --ink:#f0e3d8; --muted:#9a8578; --dim:#6b5a4f; --gold:#e08a63; --gold2:#f3c3a6;
+  --jade:#8fd0a8; --red:#e0687a; --blue:#8fb8d4;
+}
+html[data-theme="inkblue"]{
+  --bg:#090d12; --panel:#0e141b; --panel2:#121a23; --line:#1e2a36; --line2:#28394a;
+  --ink:#e2eaf2; --muted:#7c8b9a; --dim:#566472; --gold:#8fb8d4; --gold2:#cfe4f5;
+  --jade:#7fd6a5; --red:#d97380; --blue:#9fc4e0;
+}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:13px/1.62 "Noto Sans SC","Microsoft YaHei",system-ui,sans-serif}
@@ -126,6 +142,7 @@ footer{color:#4f5a4a;font-size:10.5px;text-align:center;padding:14px}
       <div class="crumb" id="crumb">总览<small>修仙界 · 收益罗盘数据站</small></div>
       <div class="sp"></div>
       <span class="tag" id="syncTag">未同步</span>
+      <button class="btn" id="btnTheme">风格</button>
       <button class="btn" id="btnPrice">价格口径</button>
       <button class="btn" id="btnSync">同步</button>
       <button class="btn" id="btnImport">导入</button>
@@ -135,6 +152,6 @@ footer{color:#4f5a4a;font-size:10.5px;text-align:center;padding:14px}
   </div>
 </div>
 <input type="file" id="file" accept=".json" hidden>
-<script src="app.js?v=202612072121"></script>
+<script src="app.js?v=202612072140"></script>
 </body>
 </html>
