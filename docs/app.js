@@ -634,11 +634,33 @@
     return { [w.skill]: { speed, xpMul, from: w.name, at: rt.at } };
   }
 
+  /* 采集点的实际开销：台账里同类作业的驿柜中转费（远距离采集要寄送物品）与消耗 */
+  function workStats() {
+    if (S.snap.__wstat) return S.snap.__wstat;
+    const out = {};
+    for (const e of (S.snap.history || [])) {
+      const wid = e && e.workId;
+      if (!wid) continue;
+      const wall = Math.max(0, (e.toAt || 0) - (e.fromAt || 0));
+      if (!wall) continue;
+      const o = out[wid] || (out[wid] = { ms: 0, fees: 0, cost: 0 });
+      o.ms += wall;
+      o.fees += e.fees || 0;
+      for (const [id, q] of Object.entries(e.consumed || {})) {
+        const p = priceOf(id);
+        if (p != null) o.cost += p * (Number(q) || 0);
+      }
+    }
+    S.snap.__wstat = out;
+    return out;
+  }
+
   function gatheringRows(skill) {
     const works = S.snap.content.works || [];
     const sk = S.snap.skills || {};
     const bestUse = bestUseIndex();
     const fac = skillFactors();
+    const wstat = workStats();
     /* 每种材料的用途数：有多少配方拿它当原料 */
     const uses = {};
     for (const w of works) for (const id of Object.keys(w.inputs || {})) uses[id] = (uses[id] || 0) + 1;
@@ -661,6 +683,11 @@
         const cyclesH = w.durationMs > 0 ? 3600000 / w.durationMs : 0;
         const myLv = skillLevel(sk[w.skill] || 0);
         const f = fac[w.skill] || null;
+        const ws = wstat[w.id] || null;
+        const wsH = ws && ws.ms >= 2 * 60000 ? ws.ms / 3600000 : 0;
+        /* 正在采的那一趟直接用它的实际驿柜费，其余按历史同作业均值 */
+        const feeH = rt && rt.feesPerH != null ? rt.feesPerH : (wsH ? ws.fees / wsH : null);
+        const costH = wsH ? ws.cost / wsH : null;
         /* 正在干这一趟的话，用实测速率（含等级提速/工具/月卡经验） */
         const rt = (S.snap.rate && S.snap.rate.workId === w.id) ? S.snap.rate : null;
         let realQtyH = null, realSellH = null;
@@ -678,7 +705,7 @@
         const estXpH = (!rt && f) ? ((w.xp || 0) * cyclesH * f.speed * f.xpMul) : null;
         return {
           ...w, outs, sell, sellBase, mixed, useOf, cyclesH, myLv, rt, f,
-          estQtyH, estXpH,
+          estQtyH, estXpH, feeH, costH, hasStat: wsH > 0,
           realQtyH, realSellH, realXpH: rt ? rt.xpPerH : null,
           can: myLv >= (w.level || 1),
           qtyH: outs.reduce((s, [, q]) => s + Number(q || 0), 0) * cyclesH,
@@ -741,6 +768,13 @@
             : r.estXpH != null ? `<b style="color:var(--gold2)">${nf(r.estXpH, 0)}</b>`
             : nf(r.xpH, 0) },
         { k: 'profitH', t: '价值/时', num: true, render: r => `<span class="up">${gold(r.profitH)}</span>` },
+        { k: 'feeH', t: '驿柜费/时', num: true, raw: r => r.feeH || 0, render: r => r.feeH
+            ? `<span class="down" title="远距离采点靠驿柜中转物品，按趟收费">${gold(r.feeH)}</span>`
+            : r.hasStat ? '<span class="up">0</span>' : '<span class="dim">—</span>' },
+        { k: 'netH', t: '净价值/时', num: true, raw: r => r.profitH - (r.feeH || 0) - (r.costH || 0), render: r => {
+            const v = r.profitH - (r.feeH || 0) - (r.costH || 0);
+            return `<b class="${v >= 0 ? 'up' : 'down'}">${gold(v)}</b>`;
+          } },
         { k: 'uses', t: '用途', num: true, render: r => r.uses ? `<span class="tag">${r.uses} 个配方</span>` : '<span class="dim">—</span>' },
         { k: 'useOf', t: '做成什么最赚', raw: r => r.useOf ? r.useOf.perUnit : 0, render: r => r.useOf
             ? `<span data-craftgo="${esc(r.useOf.id)}" style="cursor:pointer;border-bottom:1px dashed var(--line2)"
