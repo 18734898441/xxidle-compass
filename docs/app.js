@@ -87,6 +87,7 @@
         salePrice: v.salePrice != null ? Number(v.salePrice) : null,
         element: v.element || '',
         baseId: v.baseId || id,
+        desc: v.desc || '',
         gear: v.gear || null,
         set: v.set || (v.gear && v.gear.bossSet) || '',
       };
@@ -134,6 +135,7 @@
         terrKinds: content.terrKinds || snap.terrKinds || {},
         bossSets: content.bossSets || snap.bossSets || {},
         bossItems: content.bossItems || snap.bossItems || [],
+        bossTerrs: content.bossTerrs || snap.bossTerrs || [],
       },
     };
   }
@@ -1152,15 +1154,25 @@
       ${bossMats.map(([iid, n]) => {
         const base = String(iid).split('~')[0];
         const itm = S.snap.content.items[base] || S.snap.content.items[iid] || {};
-        const desc = (itm.description || '').trim();
-        const isSoul = /精魄|灵核/.test(itm.name || '') || /精魄/.test(desc);
-        return `<div style="margin-bottom:6px;font-size:11.5px">
+        const desc = (itm.desc || itm.description || '').trim();
+        const nm = itm.name || base;
+        const isSoul = /精魄|灵核/.test(nm) || /精魄/.test(desc);
+        /* 按名字/描述里的两字前缀去撞首领区域名，撞上就给具体地点 */
+        const terrs = S.snap.content.bossTerrs || [];
+        const hit = terrs.find(x => {
+          const k = String(x.name || '').slice(0, 2);
+          return k && (nm.includes(k) || desc.includes(k));
+        });
+        const sched = hit ? `每 ${(hit.everyMs / 3600000).toFixed(0)} 小时一轮，窗口 ${(hit.windowMs / 60000).toFixed(0)} 分钟` : '每 6 小时一轮，窗口 1 小时';
+        return `<div style="margin-bottom:8px;font-size:11.5px;line-height:1.7">
           <span style="color:#e8cf9a">${esc(materialName(iid))} ×${n}</span>
           <span class="tag" style="margin-left:4px">${isSoul ? '首领精魄' : '首领战利品'}</span>
-          <div class="dim" style="margin-top:1px">来源：击败区域首领掉落${isSoul ? '（不常得，商人不收，可坊市交易）' : '（首领战利品池）'}</div>
-          ${desc ? `<div class="dim" style="margin-top:1px">${esc(desc)}</div>` : ''}
+          <div>来源：${hit ? `<b>${esc(hit.name)}</b>（第 ${hit.band} 档首领）` : '区域首领掉落'}，${sched}</div>
+          ${desc ? `<div class="dim">${esc(desc)}</div>` : ''}
+          ${isSoul ? '<div class="dim">精魄：不常得，商人不收，只能坊市交易</div>' : ''}
         </div>`;
-      }).join('')}` : '';
+      }).join('')}
+      <div class="dim" style="font-size:11px;margin-top:2px">掉落概率 / 保底进度：游戏客户端没有给出（服务端随机），只能靠自己的台账估；首领个人奖励每日有次数上限。</div>` : '';
 
     const m = S.snap.market[id] || S.snap.market[baseId] || null;
     const statLine = [['攻击', st.attack], ['防御', st.defence], ['气血', st.health], ['灵力', st.mana], ['命中', st.accuracy], ['闪避', st.evasion]]
