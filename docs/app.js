@@ -12,6 +12,7 @@
   const SET_KEY = 'compass-settings-v1';
   const TAX = 0.03;
   const THEMES = [['gold', '玄金'], ['jade', '青玉'], ['cinnabar', '赤霞'], ['inkblue', '墨蓝']];
+  const DENSITY = [['normal', '标准'], ['compact', '紧凑']];
 
   const S = {
     snap: null, hist: [],
@@ -1140,7 +1141,7 @@
       gearSlot: S.set.gearSlot, gearRealm: S.set.gearRealm, gearSet: S.set.gearSet,
       gearQual: S.set.gearQual, gearRoot: S.set.gearRoot, gearElem: S.set.gearElem,
       myRoots: S.set.myRoots, combatWin: S.set.combatWin, combatRealm: S.set.combatRealm,
-      combatUnvis: S.set.combatUnvis, theme: S.set.theme });
+      combatUnvis: S.set.combatUnvis, theme: S.set.theme, density: S.set.density });
   }
 
   /** 材料名：普通款直接查，品质变体（xxx_q_legendary）用「传说+基础名」拼出来 */
@@ -1434,6 +1435,7 @@
   function applyTheme() {
     const th = S.set.theme || 'gold';
     document.documentElement.dataset.theme = th;
+    document.documentElement.dataset.density = S.set.density || 'normal';
   }
 
   function openThemeMenu() {
@@ -1444,7 +1446,12 @@
       <div class="bd">
         ${THEMES.map(([k, n]) => `<button class="chip ${S.set.theme === k ? 'on' : ''}" data-theme-pick="${k}"
           style="margin:3px 4px 3px 0;padding:4px 12px">${n}</button>`).join('')}
-        <div class="dim" style="margin-top:10px;font-size:11px">只改颜色，不改布局与数据；选择会记住。</div>
+        <div style="margin-top:12px;border-top:1px solid var(--line);padding-top:8px">
+          <span class="dim">行距</span>
+          ${DENSITY.map(([k, n]) => `<button class="chip ${(S.set.density || 'normal') === k ? 'on' : ''}" data-density-pick="${k}"
+            style="margin:3px 4px 3px 0;padding:3px 10px">${n}</button>`).join('')}
+        </div>
+        <div class="dim" style="margin-top:10px;font-size:11px">只改颜色与行距，不改数据；选择会记住。</div>
       </div>
       <div style="padding:8px 14px;text-align:right;border-top:1px solid var(--line)"><button class="btn" data-close>关闭</button></div>
     </div>`;
@@ -1454,6 +1461,14 @@
       const b = e.target.closest('[data-theme-pick]');
       if (b) {
         S.set.theme = b.dataset.themePick;
+        applyTheme();
+        bg.remove();
+        render();
+        return;
+      }
+      const d = e.target.closest('[data-density-pick]');
+      if (d) {
+        S.set.density = d.dataset.densityPick;
         applyTheme();
         bg.remove();
         render();
@@ -1618,6 +1633,7 @@
     if (s.combatRealm) S.set.combatRealm = s.combatRealm;
     if (s.combatUnvis !== undefined) S.set.combatUnvis = s.combatUnvis;
     if (s.theme) S.set.theme = s.theme;
+    if (s.density) S.set.density = s.density;
     applyTheme();
     S.hist = load(HIST_KEY, []);
     const cached = load(SNAP_KEY, null);
