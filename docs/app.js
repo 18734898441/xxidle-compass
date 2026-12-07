@@ -1067,7 +1067,7 @@
 
   function viewCombat() {
     if (!S.snap) return emptyBox();
-    const win = S.set.combatWin || 'last';
+    const win = 'last';
     /* 时间范围：
        current = 当前这一挂（最后一段，真正在打的）
        today / yesterday = 按本地 0 点切日
@@ -1346,15 +1346,14 @@
     const losses = pool.filter(r => !r.unvisited && r.netMktH < 0).sort((a, b) => a.netMktH - b.netMktH);
     window.__compassDropRows = pool;
     return `<div class="card"><div class="hd"><b>狩猎区域 · 每小时</b><span class="sp"></span>
-      <span class="dim">已排除首领区</span></div>
+      <span class="dim">已排除首领区 · 每区各取最新一段</span></div>
       <div class="toolbar">
-        <span class="dim">统计范围</span>
-        ${Object.keys(WIN_MS).map(k => `<button class="chip ${win === k ? 'on' : ''}" data-cwin="${k}">${winLabel[k]}</button>`).join('')}
+        <span class="dim">口径</span>
+        <button class="chip on" title="每个区域各取自己最新的一段">最近一次</button>
         <button class="chip ${showUnvis ? 'on' : ''}" data-cunvis="${showUnvis ? '0' : '1'}">${showUnvis ? '☑' : '☐'} 含没打过的</button>
         <span class="dim" style="margin-left:8px">怪物境界</span>
         <button class="chip ${realmSel2 === 'all' ? 'on' : ''}" data-crealm="all">全部</button>
         ${['炼气', '筑基', '金丹', '元婴'].map(rn => `<button class="chip ${realmSel2 === rn ? 'on' : ''}" data-crealm="${rn}">${rn}</button>`).join('')}
-        ${win === 'current' ? '<span class="dim" style="font-size:11px;color:var(--gold)">· 当前一段只算正在打的那场，横向对比请用「最近一次」或「近 3 天」</span>' : ''}
         <span class="sp"></span><span class="dim" style="font-size:11px">五行相克：金→木→土→水→火→金 · 净·坊市=灵石+物品卖坊市−消耗 · 净·NPC=物品直接卖商人</span>
       </div>
       ${gains.length ? (S.set.layout === 'card' ? combatCards(gains) : table(S.set.cols === 'minimal' ? [
