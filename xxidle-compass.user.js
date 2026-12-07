@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.10.1
+// @version      1.10.2
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.10.1';
+  const SCRIPT_VER = '1.10.2';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -332,11 +332,116 @@
     if (AB_ALERT.warn.size > 300) AB_ALERT.warn.clear();
   }
 
-  /* 洞府浮标已下线：只保留「成熟/产出」提醒，不再在游戏里画卡片 */
+  /* ---------- 洞府浮标（左上角，可拖动，层级压过游戏弹窗） ---------- */
+  let abDrag = null, abJustDragged = false;
+  const ABPOS_KEY = 'xl_abode_pos';
+
+  function placeAbodeEl(el) {
+    let pos = null;
+    try { pos = JSON.parse(localStorage.getItem(ABPOS_KEY) || 'null'); } catch { }
+    if (!pos) pos = { left: 16, top: 120 };
+    el.style.left = Math.round(Math.max(0, Math.min(window.innerWidth - 90, pos.left))) + 'px';
+    el.style.top = Math.round(Math.max(0, Math.min(window.innerHeight - 40, pos.top))) + 'px';
+    el.style.right = 'auto';
+  }
+
+  function bindAbodeDrag(el) {
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const r = el.getBoundingClientRect();
+      abDrag = { dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false, l0: r.left, t0: r.top };
+      e.preventDefault();
+    });
+    document.addEventListener('mousemove', (e) => {
+      if (!abDrag) return;
+      const nx = e.clientX - abDrag.dx, ny = e.clientY - abDrag.dy;
+      if (Math.abs(nx - abDrag.l0) > 3 || Math.abs(ny - abDrag.t0) > 3) abDrag.moved = true;
+      el.style.left = Math.round(nx) + 'px';
+      el.style.top = Math.round(ny) + 'px';
+    });
+    document.addEventListener('mouseup', () => {
+      if (!abDrag) return;
+      const moved = abDrag.moved;
+      abDrag = null;
+      if (!moved) return;
+      abJustDragged = true;
+      setTimeout(() => { abJustDragged = false; }, 240);
+      try {
+        localStorage.setItem(ABPOS_KEY, JSON.stringify({
+          left: Math.max(0, Math.min(window.innerWidth - 90, parseFloat(el.style.left) || 0)),
+          top: Math.max(0, Math.min(window.innerHeight - 40, parseFloat(el.style.top) || 0)),
+        }));
+      } catch { }
+    });
+  }
+
+  function ensureAbodeEl() {
+    if (abodeEl && abodeEl.isConnected) {
+      const gr = document.querySelector('.game');
+      if (gr && abodeEl.parentElement !== gr) gr.appendChild(abodeEl);
+      return abodeEl;
+    }
+    abodeEl = document.createElement('div');
+    abodeEl.id = '__xl_abode_hud';
+    /* z-index 9998：压过游戏弹窗（100/101），开「百艺道图」也不会被盖住 */
+    abodeEl.style.cssText = 'position:fixed;z-index:9998;pointer-events:auto;cursor:move;user-select:none;display:none;'
+      + 'font:11px/16px "Noto Serif SC","Microsoft YaHei",serif;padding:6px 10px;'
+      + 'background:rgba(20,16,12,.92);border:1px solid rgba(160,132,92,.55);border-radius:4px;'
+      + 'color:#f4ead2;box-shadow:0 8px 24px #0009;box-sizing:border-box;min-width:150px;white-space:normal';
+    bindAbodeDrag(abodeEl);
+    (document.querySelector('.game') || document.body).appendChild(abodeEl);
+    return abodeEl;
+  }
+
   function updateAbodeCard() {
-    if (!WORLD.on || !S.game) return;
+    if (!WORLD.on || !S.game) { if (abodeEl) abodeEl.style.display = 'none'; return; }
     const v = abodeView(S.game);
-    if (v) checkAbodeAlerts(v);
+    if (!v) { if (abodeEl) abodeEl.style.display = 'none'; return; }
+    checkAbodeAlerts(v);
+
+    const el = ensureAbodeEl();
+    const now = Date.now();
+    const plots = v.plots || [];
+    const ripe = plots.filter(p => p.ripe).length;
+    const nextAt = plots.length ? Math.min.apply(null, plots.map(p => p.readyAt || Infinity)) : null;
+    const stallRows = Object.values(v.stalls || {});
+    const pending = stallRows.reduce((s, x) => s + x.pending, 0);
+    const cageReady = (v.cages || []).filter(c => c.ready).length;
+    const pj = v.project;
+
+    const dot = (c) => `<span style="width:3px;height:12px;border-radius:2px;background:${c};flex:none"></span>`;
+    const row = (c, label, value) => `<div style="display:flex;align-items:center;gap:6px;padding:1.5px 0">
+        ${dot(c)}<span style="color:#9d9078;font-size:10.5px;flex:none;min-width:34px">${label}</span>
+        <span style="color:#f4ead2;font-size:11px;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis">${value}</span></div>`;
+
+    let body = '';
+    body += row(ripe ? '#7fd6a5' : '#8a7a58', '灵田',
+      ripe ? `<b style="color:#7fd6a5">${ripe} 块可收</b> / ${plots.length} 块`
+           : `${plots.length} 块 · 下次 ${nextAt && nextAt > now ? dur(nextAt - now) : '—'}`);
+    for (const st of stallRows) {
+      body += row(st.pending ? '#7fd6a5' : '#8a7a58', st.cn,
+        st.pending ? `<b style="color:#7fd6a5">${st.pending} 个可收</b> / ${st.slots.length} 位`
+                   : `${st.slots.length} 位 · ${(st.slots[0] && st.slots[0].beast) || '空'}`);
+    }
+    if ((v.cages || []).length) {
+      body += row(cageReady ? '#7fd6a5' : '#8a7a58', '鱼塘',
+        cageReady ? `<b style="color:#7fd6a5">${cageReady} 篓可起</b>` : `${v.cages.length} 篓`);
+    }
+    if (pj) {
+      body += row(pj.pct >= 1 ? '#7fd6a5' : '#d9b978', '营造',
+        `${pj.kind || '工程'} ${Math.round(pj.pct * 100)}%` + (pj.remainMs != null && pj.pct < 1 ? ` · ${dur(pj.remainMs)}` : ''));
+    }
+
+    const html = `<div style="display:flex;align-items:center;gap:5px;margin-bottom:4px">
+        <span style="font-size:13px">🌿</span>
+        <b style="color:#f0e3c0;font-size:12px;letter-spacing:.8px">洞府</b>
+        ${(ripe || pending || cageReady) ? '<span style="background:#7fd6a5;color:#16200f;font-size:9px;padding:0 4px;border-radius:6px">有可收</span>' : ''}
+        <span style="margin-left:auto;color:#6f7a68;font-size:9.5px">⣿</span>
+      </div>
+      <div style="border-top:1px solid rgba(160,132,92,.25);padding-top:4px">${body}</div>`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+    el.style.display = 'block';
+    if (!el.dataset.placed) { placeAbodeEl(el); el.dataset.placed = '1'; }
   }
 
   let reqSeed = 900000000 + Math.floor(Math.random() * 90000000);
