@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         修仙界 · 收益监控
 // @namespace    https://xxidle.com/
-// @version      1.10.4
+// @version      1.10.5
 // @description  修为圆满倒计时 / 坊市利润与流速 / 百艺采集净收益 / 狩猎效率。只读嗅探页面自身数据，不代替你操作。
 // @author       小备
 // @match        https://xxidle.com/*
@@ -42,7 +42,7 @@
    *   · 面板头部「更新」按钮 = 立刻打开安装页，油猴接管覆盖安装
    *   · 面板还会自己比对 version.json，发现新版本会亮起提示
    * ============================================================ */
-  const SCRIPT_VER = '1.10.4';
+  const SCRIPT_VER = '1.10.5';
   const INSTALL_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/xxidle-compass.user.js';
   const VER_URL = 'https://raw.githubusercontent.com/18734898441/xxidle-compass/main/version.json';
   const HOME_URL = 'https://github.com/18734898441/xxidle-compass';
@@ -444,15 +444,6 @@
     if (!el.dataset.placed) { placeAbodeEl(el); el.dataset.placed = '1'; }
   }
 
-  let reqSeed = 900000000 + Math.floor(Math.random() * 90000000);
-  function sendRaw(obj) {
-    const s = S.socket;
-    if (!s || s.readyState !== 1) return false;
-    try { s.send(JSON.stringify(obj)); return true; } catch { return false; }
-  }
-  function requestMarket() {
-    return sendRaw({ t: 'market', req: ++reqSeed, cmd: { c: 'view', watch: 'open' } });
-  }
 
   /* ============================================================
    * 1b. 桌面提醒：道友渡劫 / 灵玉阁喜帖
@@ -1422,7 +1413,7 @@
     wrap.style.pointerEvents = 'auto';
 
     const hd = el('div', 'hd');
-    hd.innerHTML = `<b>收益监控</b><span class="sub" data-k="sub">等待连接…</span>
+    hd.innerHTML = `<b>收益监控</b><span class="sub" data-k="ro" title="只读：不发送任何游戏指令，只解析游戏自己推来的数据">只读</span><span class="sub" data-k="sub">等待连接…</span>
       <button data-act="update" class="chip calm" data-k="upd" title="自动更新已开启；点这里立即打开安装页覆盖安装">v${SCRIPT_VER}</button>
       <button data-act="bell" data-k="bell" title="桌面提醒：道友渡劫 / 灵玉阁喜帖">🔕</button>
       <button data-act="market" title="刷新坊市行情">⟳</button>
@@ -1468,9 +1459,6 @@
       if (act === 'min') {
         UI.collapsed = !UI.collapsed;
         applyCollapsed();
-      } else if (act === 'market') {
-        const ok = requestMarket();
-        if (!ok) alert('行情查询未发出：请确认已进入游戏且连接正常');
       } else if (act === 'bell') {
         toggleNotify();
       }
@@ -4821,17 +4809,7 @@
     }, 3000);
     tickTimer = setInterval(tick, 2000);
 
-    /* 登录后第一次拿存档就顺手拉一次行情 */
-    let asked = false;
-    hooks.game.push(() => {
-      if (!asked && S.game) {
-        asked = true;
-        setTimeout(() => { requestMarket(); }, 2500);
-      }
-    });
-    marketTimer = setInterval(() => {
-      if (S.game && Date.now() - S.marketAt > 300000) requestMarket();
-    }, 300000);
+    /* 只读模式：不再向服务器索取任何数据；行情只能靠你手动打开坊市时游戏自己推送 */
 
     /* 版本自检：启动后 3 秒一次，之后每 6 小时一次（油猴自己也会定期查） */
     setTimeout(checkRemoteVersion, 3000);
@@ -5040,7 +5018,7 @@
 
   /* 给调试用 */
   W.__xlCompass = {
-    S, R, hooks, requestMarket, version: SCRIPT_VER, checkUpdate: checkRemoteVersion,
+    S, R, hooks, version: SCRIPT_VER, checkUpdate: checkRemoteVersion,
     ledgerRate, cultRate, actSig, hist: () => CULT_HIST,
   };
 })();
