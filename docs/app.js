@@ -2032,7 +2032,7 @@
     }
     const th2 = e.target.closest('#btnTheme');
     if (th2) { openThemeMenu(); return; }
-    const id = e.target.closest('#btnSync,#btnSync2,#btnPrice,#btnImport,#btnInstall,#btnClear');
+    const id = e.target.closest('#btnPrice,#btnImport,#btnClear');
     if (!id) return;
     if (['btnSync', 'btnSync2'].includes(id.id)) requestSync();
     else if (id.id === 'btnPrice') openPriceModal();
