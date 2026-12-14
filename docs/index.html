@@ -113,6 +113,14 @@ try {
 const PR = PJ.prices || {};
 const BAG = PJ.bag || {};
 const COL = PJ.col || null;
+const MILESTONES = [10, 100, 1000, 10000];
+/* 收藏进度：返回当前档、下一档、进度百分比 */
+function mile(count){
+  for (let i = 0; i < MILESTONES.length; i++) {
+    if (count < MILESTONES[i]) return { next: MILESTONES[i], idx: i, pct: Math.round(count / MILESTONES[i] * 100) };
+  }
+  return { next: null, idx: MILESTONES.length, pct: 100 };
+}
 const INSIGHT = PJ.insight || 0;
 /* 精通分支：名称 + 每级效果（来自游戏静态包 rb） */
 const RANKS = [
@@ -164,6 +172,33 @@ const STAT={attack:'攻击',defence:'防御',health:'气血',mana:'灵力',accur
 const SLOT={weapon:'法器',head:'头冠',armour:'护甲',legs:'护腿',feet:'鞋履',accessory:'饰品'};
 const REALM={ningqi:'炼气',zhuji:'筑基',jindan:'金丹',yuanying:'元婴'};
 const IM = new Map(D.items.map(x=>[x.i,x]));
+/* 博古架藏品目录：只收「能被产出」的物品，按产出它的工艺分类
+   种子/信物/珍宝这类买来的东西没有收藏积分，按游戏规则排除 */
+const CCOLS = ['crafting','mining','woodcutting','herbalism','farming','husbandry','fishing','smithing','cooking','alchemy','talismans','combat'];
+const CSK = { crafting:'制作', mining:'采矿', woodcutting:'伐木', herbalism:'采药', farming:'种药',
+  husbandry:'饲养', fishing:'钓鱼', smithing:'锻造', cooking:'烹饪', alchemy:'炼丹', talismans:'制符', combat:'战斗' };
+/* 种药产物 / 饲养产物（来自游戏静态包的作物表与禽畜表） */
+const FARM_IDS = ["spirit_grass", "cloud_flower", "red_reishi", "nineleaf_ginseng", "snow_lotus", "spirit_grain", "spirit_greens", "spirit_mushroom"];
+const HUSBANDRY_IDS = ["camel_meat", "camel_milk", "chicken_egg", "chicken_meat", "cow_meat", "cow_milk", "deer_meat", "deer_milk", "goose_egg", "goose_meat", "pheasant_egg", "pheasant_meat", "sheep_meat", "sheep_milk", "silkie_egg", "silkie_meat", "snowcock_egg", "snowcock_meat", "yak_meat", "yak_milk"];
+const CATALOG = (() => {
+  const m = {};
+  D.works.forEach(w => {
+    const sk = w.k === 'combat' ? 'combat' : (w.sk || 'crafting');
+    const ids = [...Object.keys(w.out || {}), ...((w.by) || [])];
+    ids.forEach(id => {
+      const b = String(id).split('_q_')[0];
+      const it = IM.get(b); if (!it) return;
+      if (it.c === '种子' || it.c === '信物' || it.c === '珍宝') return;
+      if (!m[b]) m[b] = sk;
+      else if (CCOLS.indexOf(sk) < CCOLS.indexOf(m[b])) m[b] = sk;
+    });
+  });
+  /* 灵田作物与禽畜产物：游戏里另有「种药」「饲养」两类收藏 */
+  FARM_IDS.forEach(id => { if (IM.get(id) && !m[id]) m[id] = 'farming'; });
+  HUSBANDRY_IDS.forEach(id => { if (IM.get(id) && !m[id]) m[id] = 'husbandry'; });
+  return m;
+})();
+
 /* 本版（0.2.8）配方有调整的装备：雷击木决定品质、云兽皮改普通辅料 */
 const UPD = {
   'forge_tide_step_boots': '0.2.8 改配方：雷击木×2 决定品质，云兽皮×7 改普通辅料',
@@ -478,8 +513,7 @@ function filters(){
     fillBossBox(f3, f5 || 'ordinary');
     fillMainBox(f3, f5 || 'ordinary');
   } else if(tab==='curio'){
-    const counts = (COL && COL.counts) || {};
-    const cats = [...new Set(Object.keys(counts).map(i => (IM.get(i) || {}).c).filter(Boolean))].sort();
+    const cats = CCOLS.filter(k => Object.values(CATALOG).indexOf(k) >= 0).map(k => CSK[k]);
     const r1 = `<span class="fch ${!f1?'on':''}" data-fv="">全部</span>`
       + cats.map(c=>`<span class="fch ${f1===c?'on':''}" data-fv="${c}">${c}</span>`).join('');
     const r2 = `<span class="fch ${curioSort==='n'?'on':''}" data-fv="n">按数量</span>`
@@ -610,16 +644,18 @@ function render(){
     } else {
       const counts = COL.counts || {};
       const ids = Object.keys(counts);
-      const CODEX = D.items.filter(x => x.i.indexOf('_e_') < 0);
-      const totalAll = CODEX.length;
-      /* 按类别统计收藏进度 */
-      const catStat = {};
-      CODEX.forEach(x => {
-        const c = x.c || '其他';
-        if (!catStat[c]) catStat[c] = { have: 0, total: 0 };
-        catStat[c].total++;
-        if (counts[x.i]) catStat[c].have++;
+      /* 只统计真实藏品（CATALOG） */
+      const catalogIds = Object.keys(CATALOG);
+      const totalAll = catalogIds.length;
+      const catStat = {};   /* 按技能分类统计 */
+      CCOLS.forEach(k => { catStat[k] = { have: 0, total: 0 }; });
+      catalogIds.forEach(id => {
+        const sk = CATALOG[id];
+        catStat[sk].total++;
+        if (counts[id]) catStat[sk].have++;
       });
+      const haveCount = catalogIds.filter(id => counts[id]).length;
+
       /* 精通卡片 */
       const totalLv = RANKS.reduce((s, r) => s + (COL.ranks[r[0]] || 0), 0);
       let rankHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-bottom:14px">`;
@@ -637,31 +673,29 @@ function render(){
         </div>`;
       }).join('') + `</div>`;
 
-      /* 收藏进度 */
+      /* 收藏进度：按游戏的 12 个工艺分类 */
       let catHtml = '<h4 style="margin:10px 0 8px;color:var(--gold);font-size:12.5px">收藏进度</h4>'
         + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px">';
-      catHtml += Object.entries(catStat)
-        .filter(([, v]) => v.total > 0 && v.total < 400)
-        .sort((a, b) => (b[1].have / b[1].total) - (a[1].have / a[1].total))
-        .map(([c, v]) => {
-          const pct = v.total ? Math.round(v.have / v.total * 100) : 0;
-          const on = f1 === c;
-          return `<div class="catcard" data-cat="${c}" title="点击只看这一类"
-            style="cursor:pointer;border:1px solid ${on?'#8a7440':'var(--line)'};border-radius:6px;padding:6px 8px;background:${on?'#1b2417':'var(--panel2)'}">
-            <div style="display:flex;justify-content:space-between;font-size:11.5px">
-              <span style="color:${on?'var(--gold)':'inherit'}">${c}</span><span class="dim">${v.have}/${v.total}</span>
-            </div>
-            <div style="height:4px;background:#222a22;border-radius:2px;margin-top:4px">
-              <div style="height:4px;width:${pct}%;background:${on?'var(--gold)':'var(--jade)'};border-radius:2px"></div>
-            </div>
-          </div>`;
-        }).join('') + '</div>';
+      catHtml += CCOLS.filter(k => catStat[k].total > 0).map(k => {
+        const v = catStat[k], name = CSK[k];
+        const pct = v.total ? Math.round(v.have / v.total * 100) : 0;
+        const on = f1 === name;
+        return `<div class="catcard" data-cat="${name}" title="点击只看这一类"
+          style="cursor:pointer;border:1px solid ${on?'#8a7440':'var(--line)'};border-radius:6px;padding:6px 8px;background:${on?'#1b2417':'var(--panel2)'}">
+          <div style="display:flex;justify-content:space-between;font-size:11.5px">
+            <span style="color:${on?'var(--gold)':'inherit'}">${name}</span><span class="dim">${v.have}/${v.total}</span>
+          </div>
+          <div style="height:4px;background:#222a22;border-radius:2px;margin-top:4px">
+            <div style="height:4px;width:${pct}%;background:${on?'var(--gold)':'var(--jade)'};border-radius:2px"></div>
+          </div>
+        </div>`;
+      }).join('') + '</div>';
 
-      /* 明细表：已收藏 + 未收藏都列，可排序/筛选 */
+      /* 明细：真实藏品 + 里程碑进度 */
       const QORD = { ordinary: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
-      let all = CODEX
-        .filter(it => { if (f1 && (it.c || '其他') !== f1) return false; return inc(it.n) || inc(it.i); })
-        .map(it => ({ it, n: counts[it.i] || 0 }));
+      let all = catalogIds
+        .map(id => ({ id, it: IM.get(id), n: counts[id] || 0, sk: CATALOG[id] }))
+        .filter(r => r.it && (!f1 || CSK[r.sk] === f1) && (inc(r.it.n) || inc(r.id)));
       if (curioView === 'have') all = all.filter(r => r.n > 0);
       else if (curioView === 'miss') all = all.filter(r => r.n === 0);
       if (curioSort === 'q') {
@@ -671,19 +705,27 @@ function render(){
       }
       const missing = all.filter(r => r.n === 0).length;
       const LIMIT = 400;
-      const catNow = f1 ? (catStat[f1] || { have: 0, total: 0 }) : null;
+      const catNow = f1 ? Object.entries(CSK).find(([, v]) => v === f1) : null;
       const listHtml = `<h4 style="margin:16px 0 6px;color:var(--gold);font-size:12.5px">收藏明细`
-        + (f1 ? ` · ${f1} <span class="dim" style="font-weight:400">已收藏 ${catNow.have}/${catNow.total}</span>` : '')
+        + (f1 && catNow ? ` · ${f1} <span class="dim" style="font-weight:400">已收藏 ${catStat[catNow[0]].have}/${catStat[catNow[0]].total}</span>` : '')
         + `<span class="dim" style="font-weight:400;margin-left:8px">共 ${all.length} 条 · 未收藏 ${missing} 条</span>`
         + (f1 ? `<span class="fch" data-cat="" style="margin-left:8px;font-size:10.5px;padding:1px 8px">显示全部类别</span>` : '')
         + `</h4>`
-        + '<table><thead>' + th(['藏品', '类别', '品质', '数量']) + '</thead><tbody>'
-        + all.slice(0, LIMIT).map(r => tr([
-            `<b class="qn q-${r.it.q || 'ordinary'}">${r.it.n || r.it.i}</b> <span class="dim" style="font-size:10px">${r.it.i}</span>`,
-            r.it.c || '—',
-            `<span class="tag ${r.it.q === 'legendary' ? 'gold' : ''}">${QUAL[r.it.q] || r.it.q || '—'}</span>`,
-            r.n ? r.n.toLocaleString() : '<span style="color:#e08a6a">未收藏</span>'
-          ])).join('')
+        + '<table><thead>' + th(['藏品', '类别', '品质', '数量', '里程碑']) + '</thead><tbody>'
+        + all.slice(0, LIMIT).map(r => {
+            const ms = mile(r.n);
+            const bar = r.n ? `<span class="dim" style="font-size:10.5px">${r.n}/${ms.next || '满'}</span>
+                <span style="display:inline-block;width:60px;height:4px;background:#222a22;border-radius:2px;vertical-align:middle;margin-left:6px">
+                  <span style="display:block;height:4px;width:${ms.pct}%;background:var(--jade);border-radius:2px"></span></span>`
+              : '<span style="color:#e08a6a">未收藏</span>';
+            return tr([
+              `<b class="qn q-${r.it.q || 'ordinary'}">${r.it.n || r.id}</b> <span class="dim" style="font-size:10px">${r.id}</span>`,
+              CSK[r.sk] || '—',
+              `<span class="tag ${r.it.q === 'legendary' ? 'gold' : ''}">${QUAL[r.it.q] || r.it.q || '—'}</span>`,
+              r.n ? r.n.toLocaleString() : '0',
+              bar
+            ]);
+          }).join('')
         + '</tbody></table>'
         + (all.length > LIMIT ? `<div class="dim" style="padding:6px 0;font-size:11px">只显示前 ${LIMIT} 条，用搜索或类别筛选缩小范围</div>` : '');
 
@@ -693,7 +735,7 @@ function render(){
           <span>已花积分 <b style="color:var(--jade)">${spent.toLocaleString()}</b></span>
           <span>重置次数 <b>${COL.resets || 0}</b></span>
           <span>洞察等级 <b>${INSIGHT}</b></span>
-          <span>已收藏 <b style="color:var(--gold)">${ids.length}</b> / ${totalAll} 种</span>
+          <span>已收藏 <b style="color:var(--gold)">${haveCount}</b> / ${totalAll} 种</span>
         </div>`
         + rankHtml + catHtml + listHtml;
     }
