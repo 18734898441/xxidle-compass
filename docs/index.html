@@ -196,13 +196,23 @@ const CATALOG = (() => {
   /* 灵田作物与禽畜产物：游戏里另有「种药」「饲养」两类收藏 */
   FARM_IDS.forEach(id => { if (IM.get(id) && !m[id]) m[id] = 'farming'; });
   HUSBANDRY_IDS.forEach(id => { if (IM.get(id) && !m[id]) m[id] = 'husbandry'; });
-  /* 按物品类别补全：工序只记主产物，实际收藏按整类算（鱼种、战利品各算一格） */
-  /* 只补「鱼类」：工序里每个钓点只记主鱼，其余鱼种属于同一点位的鱼池 */
-  const CAT2SK = { '鱼类':'fishing' };
+  /* 全量补齐：游戏藏品 = 除「种子 / 鱼饵 / 信物」外的全部基础物品（实测 515 项） */
+  const EXCL_CATS = { '种子': 1, '鱼饵': 1, '信物': 1 };
+  const CAT2SK = {
+    '装备':'smithing', '工具':'crafting', '战利品':'combat', '灵膳':'cooking', '食材':'cooking',
+    '鱼类':'fishing', '丹药':'alchemy', '金属锭':'smithing', '矿石':'mining', '木材':'woodcutting',
+    '草药':'herbalism', '符箓':'talismans', '丝线':'husbandry', '器物':'crafting', '陈设':'crafting',
+    '令牌':'crafting', '灵肥':'farming', '珍宝':'crafting'
+  };
   D.items.forEach(it => {
     if (it.i.indexOf('_e_') >= 0 || it.i.indexOf('_q_') >= 0) return;   /* 只算基础条目 */
-    const sk = CAT2SK[it.c];
-    if (sk && !m[it.i]) m[it.i] = sk;
+    if (EXCL_CATS[it.c]) return;
+    if (!m[it.i]) m[it.i] = CAT2SK[it.c] || 'crafting';
+  });
+  /* 工序产出里若有种子/鱼饵/信物，同样剔除 */
+  Object.keys(m).forEach(id => {
+    const it = IM.get(id);
+    if (it && EXCL_CATS[it.c]) delete m[id];
   });
   return m;
 })();
