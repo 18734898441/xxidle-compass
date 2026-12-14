@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         收益罗盘 · 行情同步桥
 // @namespace    xlidle.compass.sync
-// @version      0.2.1
+// @version      0.2.2
 // @description  在天机阁页面点一下，把该站本机存储里的行情/存档同步到收益罗盘本地站点。不访问游戏、不发网络请求。
 // @match        https://xxidle-tianji.pages.dev/*
 // @match        http://127.0.0.1:8899/*
@@ -25,7 +25,7 @@
 
 (function () {
   'use strict';
-  const VER = '0.2.1';
+  const VER = '0.2.2';
   const KEY = 'compass-sync-v1';         /* GM 存储里的中转键 */
   const LSK = 'compass-prices-v1';       /* 收益罗盘页面里的 localStorage 键 */
   const SITE_URL = 'http://127.0.0.1:8899/';
@@ -75,11 +75,26 @@
       });
     }
 
+    /* 博古架：精通等级 + 收藏清单 */
+    let col = null;
+    if (prof && prof.collection) {
+      const c = prof.collection;
+      col = {
+        ranks: c.ranks || {},
+        spent: c.spent || 0,
+        resets: c.resets || 0,
+        startedAt: c.startedAt || 0,
+        counts: c.counts || {}
+      };
+    }
+
     return {
       at,
       note: '行情来自天机阁本机数据，仅供本人离线参考',
       prices,
       bag,
+      col,
+      insight: prof ? (prof.insightLevel || 0) : 0,
       bagAt: prof ? prof.updatedAt || 0 : 0,
       me: prof ? { name: prof.name, realm: prof.realmName, skills: prof.skills || {} } : null,
       counts: { prices: Object.keys(prices).length, bag: Object.keys(bag).length }
@@ -111,7 +126,7 @@
       GM_setValue(KEY, JSON.stringify(data));
       btn.textContent = '已同步 ' + data.counts.prices + ' 条';
       setTimeout(() => { btn.textContent = '同步到收益罗盘'; }, 2000);
-      alert('已同步：行情 ' + data.counts.prices + ' 条 · 仓库 ' + data.counts.bag + ' 种\n打开收益罗盘页面即可看到。');
+      alert('已同步：行情 ' + data.counts.prices + ' 条 · 仓库 ' + data.counts.bag + ' 种 · 博古架 ' + (data.col ? Object.keys(data.col.counts).length : 0) + ' 件\n打开收益罗盘页面即可看到。');
     };
     row.appendChild(go);
     row.appendChild(btn);
