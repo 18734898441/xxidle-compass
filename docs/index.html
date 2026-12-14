@@ -637,12 +637,14 @@ function render(){
         .sort((a, b) => (b[1].have / b[1].total) - (a[1].have / a[1].total))
         .map(([c, v]) => {
           const pct = v.total ? Math.round(v.have / v.total * 100) : 0;
-          return `<div style="border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:var(--panel2)">
+          const on = f1 === c;
+          return `<div class="catcard" data-cat="${c}" title="点击只看这一类"
+            style="cursor:pointer;border:1px solid ${on?'#8a7440':'var(--line)'};border-radius:6px;padding:6px 8px;background:${on?'#1b2417':'var(--panel2)'}">
             <div style="display:flex;justify-content:space-between;font-size:11.5px">
-              <span>${c}</span><span class="dim">${v.have}/${v.total}</span>
+              <span style="color:${on?'var(--gold)':'inherit'}">${c}</span><span class="dim">${v.have}/${v.total}</span>
             </div>
             <div style="height:4px;background:#222a22;border-radius:2px;margin-top:4px">
-              <div style="height:4px;width:${pct}%;background:var(--jade);border-radius:2px"></div>
+              <div style="height:4px;width:${pct}%;background:${on?'var(--gold)':'var(--jade)'};border-radius:2px"></div>
             </div>
           </div>`;
         }).join('') + '</div>';
@@ -652,7 +654,11 @@ function render(){
         .filter(id => { const it = IM.get(id); if (!it) return false; if (f1 && (it.c || '其他') !== f1) return false; return inc(it.n) || inc(it.i); })
         .map(id => ({ id, it: IM.get(id), n: counts[id] }))
         .sort((a, b) => b.n - a.n);
-      const listHtml = '<h4 style="margin:16px 0 6px;color:var(--gold);font-size:12.5px">已收藏明细</h4>'
+      const catNow = f1 ? (catStat[f1] || { have: rows.length, total: rows.length }) : null;
+      const listHtml = `<h4 style="margin:16px 0 6px;color:var(--gold);font-size:12.5px">已收藏明细`
+        + (f1 ? ` · ${f1} <span class="dim" style="font-weight:400">已收藏 ${catNow.have}/${catNow.total}</span>
+           <span class="fch" data-cat="" style="margin-left:8px;font-size:10.5px;padding:1px 8px">显示全部</span>` : '')
+        + `</h4>`
         + '<table><thead>' + th(['藏品', '类别', '数量']) + '</thead><tbody>'
         + rows.slice(0, 300).map(r => tr([
             `<b class="qn q-${r.it.q || 'ordinary'}">${r.it.n || r.id}</b> <span class="dim" style="font-size:10px">${r.id}</span>`,
@@ -863,6 +869,13 @@ document.getElementById('view').addEventListener('click', e=>{
     page=0; render(); return; }
   const pg2=e.target.closest('[data-page]');
   if(pg2){ page += (pg2.dataset.page==='next'?1:-1); render(); return; }
+  const cc = e.target.closest('[data-cat]');
+  if (cc) {
+    const v = cc.dataset.cat || '';
+    f1 = (v && f1 !== v) ? v : '';
+    page = 0; render();
+    return;
+  }
   const st=e.target.closest('[data-set]');
   if(st){ f3 = st.dataset.set || ''; page=0; render(); return; }
   const t=e.target.closest('[data-gear]'); if(t) openGear(t.dataset.gear);
