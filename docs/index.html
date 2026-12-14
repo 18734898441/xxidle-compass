@@ -428,6 +428,7 @@ function openGear(id){
 
 /* ---------- 页面 ---------- */
 let tab='items', q='', f1='', f2='', f3='', f4='', f5='', f6='', page=0, sortK='', sortD=-1;
+let curioSort='n', curioView='all';   /* 博古架：排序方式 / 显示范围 */
 const PAGES=[['items','物品',D.items.length],['works','配方',D.works.length],['curio','博古架',0],['gear','装备',D.items.filter(x=>x.s && x.q==='ordinary' && x.i.indexOf('_e_')<0).length],
              ['beasts','妖兽',D.beasts.length],['terr','区域',D.terr.length],['ws','驿站',D.ws.length],['patch','更新',D.patch.length]];
 
@@ -479,8 +480,14 @@ function filters(){
   } else if(tab==='curio'){
     const counts = (COL && COL.counts) || {};
     const cats = [...new Set(Object.keys(counts).map(i => (IM.get(i) || {}).c).filter(Boolean))].sort();
-    tb.innerHTML = row('类别', `<span class="fch ${!f1?'on':''}" data-fv="">全部</span>`
-      + cats.map(c=>`<span class="fch ${f1===c?'on':''}" data-fv="${c}">${c}</span>`).join(''));
+    const r1 = `<span class="fch ${!f1?'on':''}" data-fv="">全部</span>`
+      + cats.map(c=>`<span class="fch ${f1===c?'on':''}" data-fv="${c}">${c}</span>`).join('');
+    const r2 = `<span class="fch ${curioSort==='n'?'on':''}" data-fv="n">按数量</span>`
+      + `<span class="fch ${curioSort==='q'?'on':''}" data-fv="q">按稀有度</span>`;
+    const r3 = `<span class="fch ${curioView==='all'?'on':''}" data-fv="all">全部藏品</span>`
+      + `<span class="fch ${curioView==='have'?'on':''}" data-fv="have">仅已收藏</span>`
+      + `<span class="fch ${curioView==='miss'?'on':''}" data-fv="miss">仅未收藏</span>`;
+    tb.innerHTML = row('类别', r1) + row('排序', r2) + row('显示', r3);
     tb.dataset.kind = 'curio';
   } else if(tab==='items'){
     const cats=[...new Set(D.items.map(x=>x.c).filter(Boolean))].sort();
@@ -603,10 +610,11 @@ function render(){
     } else {
       const counts = COL.counts || {};
       const ids = Object.keys(counts);
-      const totalAll = D.items.length;
+      const CODEX = D.items.filter(x => x.i.indexOf('_e_') < 0);
+      const totalAll = CODEX.length;
       /* 按类别统计收藏进度 */
       const catStat = {};
-      D.items.forEach(x => {
+      CODEX.forEach(x => {
         const c = x.c || '其他';
         if (!catStat[c]) catStat[c] = { have: 0, total: 0 };
         catStat[c].total++;
@@ -649,23 +657,35 @@ function render(){
           </div>`;
         }).join('') + '</div>';
 
-      /* 明细表 */
-      let rows = ids
-        .filter(id => { const it = IM.get(id); if (!it) return false; if (f1 && (it.c || '其他') !== f1) return false; return inc(it.n) || inc(it.i); })
-        .map(id => ({ id, it: IM.get(id), n: counts[id] }))
-        .sort((a, b) => b.n - a.n);
-      const catNow = f1 ? (catStat[f1] || { have: rows.length, total: rows.length }) : null;
-      const listHtml = `<h4 style="margin:16px 0 6px;color:var(--gold);font-size:12.5px">已收藏明细`
-        + (f1 ? ` · ${f1} <span class="dim" style="font-weight:400">已收藏 ${catNow.have}/${catNow.total}</span>
-           <span class="fch" data-cat="" style="margin-left:8px;font-size:10.5px;padding:1px 8px">显示全部</span>` : '')
+      /* 明细表：已收藏 + 未收藏都列，可排序/筛选 */
+      const QORD = { ordinary: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4 };
+      let all = CODEX
+        .filter(it => { if (f1 && (it.c || '其他') !== f1) return false; return inc(it.n) || inc(it.i); })
+        .map(it => ({ it, n: counts[it.i] || 0 }));
+      if (curioView === 'have') all = all.filter(r => r.n > 0);
+      else if (curioView === 'miss') all = all.filter(r => r.n === 0);
+      if (curioSort === 'q') {
+        all.sort((a, b) => (QORD[b.it.q || 'ordinary'] - QORD[a.it.q || 'ordinary']) || (b.n - a.n));
+      } else {
+        all.sort((a, b) => (b.n - a.n) || (QORD[b.it.q || 'ordinary'] - QORD[a.it.q || 'ordinary']));
+      }
+      const missing = all.filter(r => r.n === 0).length;
+      const LIMIT = 400;
+      const catNow = f1 ? (catStat[f1] || { have: 0, total: 0 }) : null;
+      const listHtml = `<h4 style="margin:16px 0 6px;color:var(--gold);font-size:12.5px">收藏明细`
+        + (f1 ? ` · ${f1} <span class="dim" style="font-weight:400">已收藏 ${catNow.have}/${catNow.total}</span>` : '')
+        + `<span class="dim" style="font-weight:400;margin-left:8px">共 ${all.length} 条 · 未收藏 ${missing} 条</span>`
+        + (f1 ? `<span class="fch" data-cat="" style="margin-left:8px;font-size:10.5px;padding:1px 8px">显示全部类别</span>` : '')
         + `</h4>`
-        + '<table><thead>' + th(['藏品', '类别', '数量']) + '</thead><tbody>'
-        + rows.slice(0, 300).map(r => tr([
-            `<b class="qn q-${r.it.q || 'ordinary'}">${r.it.n || r.id}</b> <span class="dim" style="font-size:10px">${r.id}</span>`,
+        + '<table><thead>' + th(['藏品', '类别', '品质', '数量']) + '</thead><tbody>'
+        + all.slice(0, LIMIT).map(r => tr([
+            `<b class="qn q-${r.it.q || 'ordinary'}">${r.it.n || r.it.i}</b> <span class="dim" style="font-size:10px">${r.it.i}</span>`,
             r.it.c || '—',
-            r.n
+            `<span class="tag ${r.it.q === 'legendary' ? 'gold' : ''}">${QUAL[r.it.q] || r.it.q || '—'}</span>`,
+            r.n ? r.n.toLocaleString() : '<span style="color:#e08a6a">未收藏</span>'
           ])).join('')
-        + '</tbody></table>';
+        + '</tbody></table>'
+        + (all.length > LIMIT ? `<div class="dim" style="padding:6px 0;font-size:11px">只显示前 ${LIMIT} 条，用搜索或类别筛选缩小范围</div>` : '');
 
       const spent = COL.spent || 0;
       html = `<div style="display:flex;gap:14px;flex-wrap:wrap;margin-bottom:12px;font-size:12px">
@@ -849,14 +869,19 @@ document.getElementById('tb').addEventListener('click', e=>{
   const kind = document.getElementById('tb').dataset.kind;
   /* 阶段按钮：同一行里带 sub 类，且已有境界时生效 */
   if(c.classList.contains('sub')) { f6 = v; page = 0; render(); return; }
+  const curRow = c.parentElement;
+  const curIdx = [...document.querySelectorAll('#tb .frow')].indexOf(curRow);
   if(kind === 'gear'){
-    const row = c.parentElement;
-    const idx = [...document.querySelectorAll('#tb .frow')].indexOf(row);
+    const idx = curIdx;
     if(idx === 0) f1 = v;
     else if(idx === 1) { f2 = v; f6 = ''; }
     else if(idx === 2) f3 = v;
     else if(idx === 3) f4 = v;
     else if(idx === 4) f5 = v;
+  } else if(kind === 'curio'){
+    if (curIdx === 0) f1 = v;
+    else if (curIdx === 1) curioSort = v || 'n';
+    else if (curIdx === 2) curioView = v || 'all';
   } else if(kind === 'items' || kind === 'works' || kind === 'band'){
     f1 = v;
   }
