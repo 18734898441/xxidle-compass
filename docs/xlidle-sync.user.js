@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         收益罗盘 · 行情同步桥
 // @namespace    xlidle.compass.sync
-// @version      0.2.2
+// @version      0.2.3
 // @description  在天机阁页面点一下，把该站本机存储里的行情/存档同步到收益罗盘本地站点。不访问游戏、不发网络请求。
 // @match        https://xxidle-tianji.pages.dev/*
 // @match        http://127.0.0.1:8899/*
@@ -25,10 +25,10 @@
 
 (function () {
   'use strict';
-  const VER = '0.2.2';
+  const VER = '0.2.3';
   const KEY = 'compass-sync-v1';         /* GM 存储里的中转键 */
   const LSK = 'compass-prices-v1';       /* 收益罗盘页面里的 localStorage 键 */
-  const SITE_URL = 'http://127.0.0.1:8899/';
+  const SITE_URL = 'https://18734898441.github.io/xxidle-compass/';
   const HOST = location.hostname;
   const IS_TJ = HOST.indexOf('tianji') >= 0;
   const IS_SITE = !IS_TJ;
